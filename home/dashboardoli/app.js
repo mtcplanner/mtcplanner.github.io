@@ -1,4 +1,5 @@
 const MONITORING_OLI_GAS_URL = "https://script.google.com/macros/s/AKfycbxDqN_3UoOxvyRGNo6iH795N9mxUtNB8mWpZfsMq-nrLekclAckAFBm3NTy9VCII736/exec";
+const DASHBOARD_OLI_SNAPSHOT_KEY = "MTC_DASHBOARD_OLI_DATA_SNAPSHOT_V1";
 let dashboardData = null;
 const numberFormat = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 });
 
@@ -203,22 +204,63 @@ function renderDashboard(data) {
   document.getElementById("updatedAt").textContent = `Data per ${formatDate(data.serverDate)}`;
 }
 
-async function loadDashboard() {
+function saveDashboardSnapshot(data) {
+  try {
+    localStorage.setItem(DASHBOARD_OLI_SNAPSHOT_KEY, JSON.stringify({
+      savedAt: Date.now(),
+      data
+    }));
+  } catch (error) {
+    console.warn("Cache Dashboard Oli tidak dapat disimpan.", error);
+  }
+}
+
+function restoreDashboardSnapshot() {
+  try {
+    const raw = localStorage.getItem(DASHBOARD_OLI_SNAPSHOT_KEY);
+    if (!raw) return false;
+    const snapshot = JSON.parse(raw);
+    const data = snapshot && snapshot.data;
+    if (!data || !data.kpi || typeof data.kpi !== "object" ||
+        !Array.isArray(data.criticalItems) ||
+        !Array.isArray(data.oilGlobalSummary) ||
+        !Array.isArray(data.locationMonitoring) ||
+        !Array.isArray(data.recentTransactions)) {
+      return false;
+    }
+
+    renderDashboard(data);
+    return true;
+  } catch (error) {
+    console.warn("Cache Dashboard Oli tidak dapat dibaca.", error);
+    return false;
+  }
+}
+
+async function loadDashboard(isBackgroundSync = false) {
   const button = document.getElementById("refreshButton");
-  button.disabled = true;
-  button.textContent = "Memuat...";
+  if (!isBackgroundSync) {
+    button.disabled = true;
+    button.textContent = "Memuat...";
+  }
   setError("");
   try {
     const data = await requestMonitoringOli("getInitialData");
     renderDashboard(data);
+    saveDashboardSnapshot(data);
   } catch (error) {
-    setError(error.message);
+    setError(dashboardData
+      ? `Cache ditampilkan, tetapi sinkronisasi gagal: ${error.message}`
+      : error.message);
   } finally {
-    button.disabled = false;
-    button.textContent = "↻ Refresh Data";
+    if (!isBackgroundSync) {
+      button.disabled = false;
+      button.textContent = "↻ Refresh Data";
+    }
   }
 }
 
-document.getElementById("refreshButton").addEventListener("click", loadDashboard);
+document.getElementById("refreshButton").addEventListener("click", () => loadDashboard());
 document.getElementById("locationSearch").addEventListener("input", event => renderLocations(event.target.value));
-loadDashboard();
+const hasCachedDashboardData = restoreDashboardSnapshot();
+loadDashboard(hasCachedDashboardData);
