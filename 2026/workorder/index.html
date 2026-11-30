@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Work Order | MTC Planner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="../../pages/materialrequest/style.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <header class="mr-header">
+    <div class="mr-brand">
+      <span class="mr-pill">WORK ORDER</span>
+      <span class="mr-meta" id="workOrderMeta">• Memuat data...</span>
+    </div>
+    <div class="mr-actions">
+      <button type="button" class="btn btn-ghost" id="apiConfigButton"><i class="bi bi-link-45deg"></i> API URL</button>
+      <button type="button" class="btn btn-ghost" id="refreshButton"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+      <button type="button" class="btn btn-ghost" id="exportButton"><i class="bi bi-file-earmark-excel"></i> Export .xlsx</button>
+      <button type="button" class="btn btn-primary" id="addRecordButton"><i class="bi bi-plus-lg"></i> Buat Work Order</button>
+    </div>
+  </header>
+
+  <section class="mr-toolbar" aria-label="Ringkasan dan filter Work Order">
+    <div class="kpi-row">
+      <div class="kpi-chip"><span class="k-lbl">Total Work Order</span><span class="k-num" id="kpiTotal">0</span></div>
+      <div class="kpi-chip kpi-warn"><span class="k-lbl">Open / Pending</span><span class="k-num" id="kpiOpen">0</span></div>
+      <div class="kpi-chip kpi-danger"><span class="k-lbl">P3-Urgent</span><span class="k-num" id="kpiUrgent">0</span></div>
+      <div class="kpi-chip"><span class="k-lbl">Planning Hours</span><span class="k-num" id="kpiHours">0</span></div>
+    </div>
+    <div class="filter-row">
+      <select id="filterEvent" class="ctrl-select" aria-label="Filter event"><option value="ALL">Semua Event</option></select>
+      <select id="filterPriority" class="ctrl-select" aria-label="Filter priorities"><option value="ALL">Semua Priority</option></select>
+      <select id="filterStatus" class="ctrl-select" aria-label="Filter status"><option value="ALL">Semua Status</option></select>
+      <input id="filterSearch" class="ctrl-input" type="search" placeholder="Cari WO / Equipment / Deskripsi..." autocomplete="off">
+    </div>
+  </section>
+
+  <main class="mr-workbench">
+    <aside class="mr-list-panel">
+      <div class="panel-head"><span><i class="bi bi-list-check"></i> Daftar No WO</span><span class="badge-count" id="workOrderCount">0</span></div>
+      <div class="mr-list-scroll" id="workOrderList"><div class="empty-box">Memuat Work Order...</div></div>
+    </aside>
+
+    <section class="mr-detail-panel">
+      <div class="panel-head detail-head">
+        <div class="tab-switch">
+          <button class="tab-btn active" id="tabRekap" type="button" aria-selected="true"><i class="bi bi-table"></i> Semua Work Order</button>
+          <button class="tab-btn" id="tabDetail" type="button" aria-selected="false"><i class="bi bi-card-list"></i> Rincian Work Order</button>
+        </div>
+        <div class="active-mr-label" id="activeWorkOrderLabel">Semua Work Order</div>
+      </div>
+
+      <section class="view-section active" id="rekapView">
+        <div class="table-scroll">
+          <table class="mr-table" id="workOrderTable">
+            <thead><tr>
+              <th>No</th><th>Tanggal WO</th><th>WO No</th><th>Equipment No</th><th>Equipment Name</th>
+              <th>Description</th><th>Priorities</th><th>Event</th><th>Start Plan</th><th>Finish Plan</th><th>Status</th>
+            </tr></thead>
+            <tbody id="workOrderTableBody"><tr><td class="empty-box" colspan="11">Memuat data...</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="view-section" id="detailView">
+        <div class="detail-scroll" id="workOrderDetail">
+          <div class="empty-box">Pilih Work Order dari daftar atau rekap untuk melihat detail.</div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <div class="modal-backdrop" id="createModal" aria-hidden="true">
+    <section class="modal-card modal-xl" id="createModalCard" role="dialog" aria-modal="true" aria-labelledby="createModalTitle">
+      <header class="modal-header">
+        <h3 id="createModalTitle"><i class="bi bi-clipboard-plus"></i> Buat Work Order Baru</h3>
+        <div class="modal-win-controls">
+          <button type="button" class="modal-win-btn" id="minimizeCreateButton" title="Minimize / Restore" aria-label="Minimize / Restore"><i class="bi bi-dash-lg"></i></button>
+          <button type="button" class="modal-win-btn" id="maximizeCreateButton" title="Maximize / Restore" aria-label="Maximize / Restore"><i class="bi bi-arrows-fullscreen"></i></button>
+          <button type="button" class="modal-close" id="closeCreateButton" title="Tutup" aria-label="Tutup">&times;</button>
+        </div>
+      </header>
+      <form id="createForm">
+        <div class="modal-body" id="createModalBody">
+          <div class="section-caption">Informasi Work Order &amp; Aktivitas</div>
+          <div class="form-grid-4" id="createFields"></div>
+          <section class="wo-items-section">
+            <div class="wo-items-heading">
+              <div>
+                <strong>Material / MR</strong>
+                <span>Tambahkan satu atau beberapa item dari katalog Material Code.</span>
+              </div>
+              <button type="button" class="btn btn-success btn-sm" id="addCreateItemButton">
+                <i class="bi bi-plus-lg"></i> Tambah Baris
+              </button>
+            </div>
+            <div class="wo-items-scroll">
+              <table class="mr-table wo-items-table">
+                <thead><tr><th>No MR</th><th>Material Code</th><th>Item Name</th><th>Qty</th><th>Unit</th><th></th></tr></thead>
+                <tbody id="createMaterialItemsBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <footer class="modal-footer" id="createModalFooter">
+          <button class="btn btn-ghost" id="cancelCreateButton" type="button">Batal</button>
+          <button class="btn btn-primary" type="submit"><i class="bi bi-check2-circle"></i> Simpan Work Order</button>
+        </footer>
+      </form>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="apiModal" aria-hidden="true">
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="apiModalTitle">
+      <header class="modal-header"><h3 id="apiModalTitle"><i class="bi bi-gear"></i> Konfigurasi Endpoint GAS</h3><button class="modal-close" id="closeApiButton" type="button" aria-label="Tutup">&times;</button></header>
+      <form id="apiForm">
+        <div class="modal-body"><div class="form-field"><label for="gasApiUrlInput">URL Web App GAS</label><input id="gasApiUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" required></div></div>
+        <footer class="modal-footer"><button class="btn btn-ghost" id="cancelApiButton" type="button">Batal</button><button class="btn btn-primary" type="submit">Simpan &amp; Muat</button></footer>
+      </form>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="materialRequestModal" aria-hidden="true">
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="materialRequestModalTitle">
+      <header class="modal-header">
+        <h3 id="materialRequestModalTitle"><i class="bi bi-cart-plus"></i> Buat Material Request</h3>
+        <button class="modal-close" id="closeMaterialRequestButton" type="button" aria-label="Tutup">&times;</button>
+      </header>
+      <form id="materialRequestForm">
+        <div class="modal-body">
+          <div class="form-grid-2">
+            <div class="form-field"><label for="requestMrNo">No Material Request *</label><input id="requestMrNo" required></div>
+            <div class="form-field"><label for="requestPic">PIC Request *</label><input id="requestPic" required></div>
+            <div class="form-field"><label for="requestCostCenter">Cost Center *</label><input id="requestCostCenter" list="requestCostCenters" required><datalist id="requestCostCenters"></datalist></div>
+            <div class="form-field"><label for="requestPriority">Priorities *</label><select id="requestPriority" required></select></div>
+            <div class="form-field"><label for="requestEvent">Event *</label><select id="requestEvent" required></select></div>
+          </div>
+          <p class="wo-request-note">Item dan equipment akan diambil dari Work Order terpilih. Dokumen akan disimpan ke modul Material Request.</p>
+        </div>
+        <footer class="modal-footer">
+          <button class="btn btn-ghost" id="cancelMaterialRequestButton" type="button">Batal</button>
+          <button class="btn btn-primary" type="submit"><i class="bi bi-check2-circle"></i> Buat Material Request</button>
+        </footer>
+      </form>
+    </section>
+  </div>
+
+  <div class="wo-suggest-popup" id="assetSuggestPopup" hidden></div>
+  <div class="wo-suggest-popup" id="materialSuggestPopup" hidden></div>
+
+  <script src="../../shared/materialcode-cache.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

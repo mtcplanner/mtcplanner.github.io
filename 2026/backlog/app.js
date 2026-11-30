@@ -61,6 +61,7 @@ let showAllRowsOverride = false;
 let printRestoreState = null;
 let filterDebounceTimer = null;
 let legacyFixedAssetCatalogTimestamp = 0;
+let requestedLinkCode = new URLSearchParams(window.location.search).get("linkCode") || "";
 
 function getGasUrl() {
   const saved = (localStorage.getItem(STORAGE_KEY_API) || "").trim();
@@ -289,6 +290,18 @@ function applyServerData(response) {
   if (response.dropdowns && typeof response.dropdowns === "object") dropdownLists = response.dropdowns;
   populateFilterOptions();
   applyFilters();
+  if (requestedLinkCode) {
+    const linkedRecord = allRecords.find(record =>
+      String(getRecordValue(record, "Link_Code") || "").trim() === requestedLinkCode.trim()
+    );
+    requestedLinkCode = "";
+    if (linkedRecord) {
+      selectedRowIndex = String(getRecordRowIndex(linkedRecord, 0));
+      switchView("detail");
+    } else {
+      showToast("Backlog dengan Link_Code Work Order tersebut tidak ditemukan.", "error", "Backlog Tidak Ditemukan");
+    }
+  }
 }
 
 function getOptionList(key) {
