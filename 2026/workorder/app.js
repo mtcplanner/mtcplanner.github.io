@@ -705,6 +705,30 @@ function getSuggestPopup(type) {
   return document.getElementById(type === "asset" ? "assetSuggestPopup" : "materialSuggestPopup");
 }
 
+function positionSuggestPopup(popup, input) {
+  if (!popup || !input || !input.isConnected) return false;
+  const rect = input.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return false;
+  if (rect.bottom < 0 || rect.top > window.innerHeight) return false;
+  const popupHeight = Math.min(popup.offsetHeight || 260, 260);
+  const belowTop = rect.bottom + 3;
+  const top = belowTop + popupHeight <= window.innerHeight - 8
+    ? belowTop
+    : Math.max(8, rect.top - popupHeight - 3);
+  popup.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - popup.offsetWidth - 8))}px`;
+  popup.style.top = `${top}px`;
+  return true;
+}
+
+function repositionActiveSuggestPopup() {
+  if (!activeSuggestContext) return;
+  const popup = getSuggestPopup(activeSuggestContext.type);
+  if (!popup || popup.hidden) return;
+  if (!positionSuggestPopup(popup, activeSuggestContext.input)) {
+    hideSuggestPopups();
+  }
+}
+
 function showSuggestPopup(type, input) {
   const popup = getSuggestPopup(type);
   if (!popup || !input) return;
@@ -715,7 +739,7 @@ function showSuggestPopup(type, input) {
       ? [record.equipmentNo, record.equipmentName, record.serialNo, record.type]
       : [record.code, record.partNo, record.itemName, record.itemSize];
     return !query || values.some(value => String(value || "").toLowerCase().includes(query));
-  }).slice(0, 30);
+  }).slice(0, 50);
 
   activeSuggestContext = { type, input, matches };
   if (!source.length || !matches.length) {
@@ -736,14 +760,7 @@ function showSuggestPopup(type, input) {
   }
 
   popup.hidden = false;
-  const rect = input.getBoundingClientRect();
-  const popupHeight = Math.min(popup.offsetHeight, 260);
-  const belowTop = rect.bottom + 3;
-  const top = belowTop + popupHeight <= window.innerHeight - 8
-    ? belowTop
-    : Math.max(8, rect.top - popupHeight - 3);
-  popup.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - popup.offsetWidth - 8))}px`;
-  popup.style.top = `${top}px`;
+  positionSuggestPopup(popup, input);
 }
 
 function hideSuggestPopups() {
@@ -2132,19 +2149,30 @@ document.getElementById("cancelEditBacklogModalButton").addEventListener("click"
 });
 document.getElementById("saveBacklogModalButton").addEventListener("click", saveActiveBacklogModal);
 
+let suppressNextPopupOutsideClick = false;
+document.addEventListener("pointerdown", event => {
+  suppressNextPopupOutsideClick = Boolean(event.target instanceof Element && event.target.closest(".wo-suggest-popup"));
+});
 document.body.addEventListener("focusin", handleAutocompleteFocus);
 document.body.addEventListener("input", handleAutocompleteInput);
 document.addEventListener("click", event => {
+  const wasPopupDrag = suppressNextPopupOutsideClick;
+  suppressNextPopupOutsideClick = false;
   const popup = event.target.closest(".wo-suggest-popup");
   if (popup) {
     const option = event.target.closest("[data-suggest-index]");
     if (option) chooseSuggestion(Number(option.dataset.suggestIndex));
     return;
   }
+  if (wasPopupDrag) return;
   if (!event.target.matches("[data-asset-field], .wo-item-code, .wo-item-name")) hideSuggestPopups();
 });
-window.addEventListener("resize", hideSuggestPopups);
-document.addEventListener("scroll", hideSuggestPopups, true);
+window.addEventListener("resize", repositionActiveSuggestPopup);
+document.addEventListener("scroll", event => {
+  if (!activeSuggestContext) return;
+  if (event.target instanceof Element && event.target.closest(".wo-suggest-popup")) return;
+  repositionActiveSuggestPopup();
+}, true);
 
 restoreBacklogSnapshot();
 const hasCachedData = restoreLocalSnapshot();
