@@ -1,4 +1,5 @@
 const MONITORING_OLI_GAS_URL = "https://script.google.com/macros/s/AKfycbxDqN_3UoOxvyRGNo6iH795N9mxUtNB8mWpZfsMq-nrLekclAckAFBm3NTy9VCII736/exec";
+const OLI_SNAPSHOT_STORAGE_KEY = "MTC_INPUT_OLI_DATA_SNAPSHOT_V1";
 let initialData = null;
 let transactionRows = [];
 let transactionRecords = [];
@@ -368,15 +369,8 @@ function hasTransactionContent(row) {
     .some(value => String(value ?? "").trim() !== "");
 }
 
-async function refreshOliData() {
-  const [data, transactionData] = await Promise.all([
-    requestMonitoringOli("getInitialData"),
-    requestMonitoringOli("getTransactionRecords")
-  ]);
-  initialData = data;
-  transactionRecords = transactionData.records || [];
+function renderOliData() {
   populateLocations();
-
   const serverDate = initialData.serverDate || localDateString();
   const dateInput = document.getElementById("defaultDate");
   if (!dateInput.value || !defaultDateValue) dateInput.value = serverDate;
@@ -389,11 +383,58 @@ async function refreshOliData() {
   renderSummaryCards();
   renderDailySummary();
   renderDetailRows();
+  renderHeaderStockCards();
+}
+
+function saveOliSnapshot() {
+  try {
+    localStorage.setItem(OLI_SNAPSHOT_STORAGE_KEY, JSON.stringify({
+      savedAt: Date.now(),
+      initialData,
+      transactionRecords,
+      summaryOilStocks
+    }));
+  } catch (error) {
+    console.warn("Cache Input Oli tidak dapat disimpan.", error);
+  }
+}
+
+function restoreOliSnapshot() {
+  try {
+    const raw = localStorage.getItem(OLI_SNAPSHOT_STORAGE_KEY);
+    if (!raw) return false;
+    const snapshot = JSON.parse(raw);
+    if (!snapshot || !snapshot.initialData || typeof snapshot.initialData !== "object" ||
+        !Array.isArray(snapshot.transactionRecords) || !Array.isArray(snapshot.summaryOilStocks)) {
+      return false;
+    }
+
+    initialData = snapshot.initialData;
+    transactionRecords = snapshot.transactionRecords;
+    summaryOilStocks = snapshot.summaryOilStocks;
+    renderOliData();
+    return true;
+  } catch (error) {
+    console.warn("Cache Input Oli tidak dapat dibaca.", error);
+    return false;
+  }
+}
+
+async function refreshOliData() {
+  const [data, transactionData] = await Promise.all([
+    requestMonitoringOli("getInitialData"),
+    requestMonitoringOli("getTransactionRecords")
+  ]);
+  initialData = data;
+  transactionRecords = transactionData.records || [];
+  renderOliData();
+  saveOliSnapshot();
 
   try {
     const stockData = await requestMonitoringOli("getSummaryOilStocks");
     summaryOilStocks = stockData.stocks || [];
     renderHeaderStockCards();
+    saveOliSnapshot();
   } catch (error) {
     document.getElementById("headerStockCards").innerHTML = '<span class="header-stock-message" role="alert">Gagal memuat saldo stok.</span>';
     showToast(error.message, "error", "Gagal Memuat Sisa Stok");
@@ -709,10 +750,15 @@ document.getElementById("detailRows").addEventListener("click", event => {
 });
 
 async function initialize() {
+  const hasCachedData = restoreOliSnapshot();
   try {
     await refreshOliData();
   } catch (error) {
-    showToast(error.message, "error", "Gagal Memuat Data");
+    showToast(
+      hasCachedData ? `Cache ditampilkan, tetapi sinkronisasi gagal: ${error.message}` : error.message,
+      "error",
+      hasCachedData ? "Sinkronisasi Gagal" : "Gagal Memuat Data"
+    );
   }
 }
 
