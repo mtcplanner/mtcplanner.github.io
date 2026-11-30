@@ -1,5 +1,6 @@
 const API_STORAGE_KEY = "MTC_WORKORDER_GAS_URL";
 const SNAPSHOT_STORAGE_KEY = "MTC_WORKORDER_DATA_SNAPSHOT_V1";
+const BACKLOG_SNAPSHOT_KEY = "MTC_WORKORDER_BACKLOG_MAP_V1";
 const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycby1Gs4UUB2lHwIqDFZ0_ZIHq5bnfyup8DtyQgkTIUBnOTlSclwjsPkM_kQX5snJ57Iaqw/exec";
 const BACKLOG_GAS_URL = "https://script.google.com/macros/s/AKfycbyx6AJxSK14IgU0tPyC25--L7QnJmvc-Xvse_waTG7JcmM9Z_o2tIPosHzHGlm_c5SF/exec";
 const MATERIAL_REQUEST_GAS_URL = "https://script.google.com/macros/s/AKfycbzXTiknzZQk5KULVx7SQui7ur2QYgIy81pTvmTGtXH_I-pTKb2Vf6TzdrNaYeUElExF/exec";
@@ -25,12 +26,15 @@ const FIELD_DEFS = [
   { key: "Planning Hours", label: "Planning Hours", type: "number" },
   { key: "Actual Hours", label: "Actual Hours", type: "number" },
   { key: "Status", label: "Status", type: "select", options: "Status" },
-  { key: "Link_Code", label: "Link Code", type: "readonly", wide: true }
+  { key: "Link_Code", label: "Link Code", type: "readonly", wide: true, hidden: true }
 ];
 
 let allRecords = [];
 let filteredRecords = [];
 let dropdownLists = {};
+let backlogByLinkCode = {};
+let backlogDropdownLists = {};
+let activeBacklogModalState = { linkCode: "", record: null, isEditing: false };
 let selectedRowNumber = null;
 let currentView = "rekap";
 let isInlineEditing = false;
@@ -287,13 +291,96 @@ function restoreLocalSnapshot() {
   }
 }
 
+function saveBacklogSnapshot() {
+  try {
+    localStorage.setItem(BACKLOG_SNAPSHOT_KEY, JSON.stringify({
+      savedAt: Date.now(),
+      byLinkCode: backlogByLinkCode,
+      dropdowns: backlogDropdownLists
+    }));
+  } catch (error) {
+    console.warn("Cache Backlog Work Order tidak dapat disimpan.", error);
+  }
+}
+
+function restoreBacklogSnapshot() {
+  try {
+    const raw = localStorage.getItem(BACKLOG_SNAPSHOT_KEY);
+    if (!raw) return;
+    const snapshot = JSON.parse(raw);
+    if (snapshot && snapshot.byLinkCode && typeof snapshot.byLinkCode === "object") {
+      backlogByLinkCode = snapshot.byLinkCode;
+    }
+    if (snapshot && snapshot.dropdowns && typeof snapshot.dropdowns === "object") {
+      backlogDropdownLists = snapshot.dropdowns;
+    }
+  } catch (error) {
+    console.warn("Cache Backlog Work Order tidak dapat dibaca.", error);
+  }
+}
+
+function applyBacklogRecords(records, dropdowns) {
+  const map = {};
+  (Array.isArray(records) ? records : []).forEach(item => {
+    const linkCode = String((item && item.fields && item.fields.Link_Code) || "").trim();
+    if (linkCode) map[linkCode] = item;
+  });
+  backlogByLinkCode = map;
+  if (dropdowns && typeof dropdowns === "object") {
+    backlogDropdownLists = dropdowns;
+  }
+  saveBacklogSnapshot();
+}
+
+function getLinkedBacklog(record) {
+  const linkCode = String(getRecordValue(record, "Link_Code") || "").trim();
+  return linkCode ? (backlogByLinkCode[linkCode] || null) : null;
+}
+
+function hasActiveBacklog(record) {
+  const backlog = getLinkedBacklog(record);
+  if (!backlog) return false;
+  const status = String((backlog.fields || {}).Status || "").trim().toLowerCase();
+  return status !== "finish" && status !== "finished";
+}
+
+async function loadBacklogStatuses() {
+  try {
+    const response = await callExternalApi(getBacklogApiUrl(), { action: "getData" }, "Backlog");
+    if (Array.isArray(response.records)) {
+      applyBacklogRecords(response.records, response.dropdowns);
+      renderList();
+      renderTable();
+      if (activeBacklogModalState.linkCode) {
+        const refreshed = backlogByLinkCode[activeBacklogModalState.linkCode] || null;
+        if (refreshed && !activeBacklogModalState.isEditing) {
+          activeBacklogModalState.record = refreshed;
+          renderBacklogModalContent();
+        }
+      }
+    }
+  } catch (error) {
+    console.warn("Status Backlog belum dapat disinkronkan.", error);
+  }
+}
+
 function applyServerData(data) {
   if (!Array.isArray(data.records) || !data.dropdowns || typeof data.dropdowns !== "object") {
     throw new Error("Respons GAS tidak menyertakan daftar Work Order dan pilihan dropdown yang valid.");
   }
+  const previousSelected = getSelectedRecord();
+  const previousLinkCode = previousSelected ? String(getRecordValue(previousSelected, "Link_Code") || "").trim() : "";
+
   allRecords = data.records;
   dropdownLists = data.dropdowns;
   dataSourceLabel = "Tersinkron dari server";
+
+  if (previousLinkCode) {
+    const matchedByLink = allRecords.find(record => String(getRecordValue(record, "Link_Code") || "").trim() === previousLinkCode);
+    if (matchedByLink) {
+      selectedRowNumber = recordKey(matchedByLink);
+    }
+  }
   if (selectedRowNumber && !allRecords.some(record => recordKey(record) === selectedRowNumber)) {
     selectedRowNumber = null;
     isInlineEditing = false;
@@ -314,6 +401,7 @@ async function loadData(options = {}) {
     dataSourceLabel = "Cache browser • menyinkronkan";
     updateMeta();
   }
+  loadBacklogStatuses();
   try {
     const data = await callGasApi({ action: "getData", forceRefresh: Boolean(settings.forceRefresh) });
     applyServerData(data);
@@ -433,7 +521,8 @@ function renderTable() {
   tbody.innerHTML = filteredRecords.map((record, index) => {
     const fields = record.fields || {};
     const selected = recordKey(record) === selectedRowNumber ? " selected" : "";
-    return `<tr class="clickable-row${selected}" data-select-row="${escapeHtml(recordKey(record))}">
+    const backlogHighlight = hasActiveBacklog(record) ? " wo-row-has-backlog" : "";
+    return `<tr class="clickable-row${selected}${backlogHighlight}" data-select-row="${escapeHtml(recordKey(record))}">
       <td>${index + 1}</td><td>${formatDate(fields["Tanggal WO"])}</td>
       <td><strong>${escapeHtml(fields["WO No"] || "-")}</strong></td>
       <td>${escapeHtml(fields["Equipment No"] || "-")}</td>
@@ -546,6 +635,10 @@ function validateMaterialItems(items) {
     const item = items[index];
     if (Boolean(item.materialCode) !== Boolean(item.itemName)) {
       showToast(`Baris item ${index + 1}: Material Code dan Item Name harus diisi berpasangan.`, "error", "Validasi Item");
+      return false;
+    }
+    if (item.materialCode && (item.qty === "" || !Number.isFinite(Number(item.qty)) || Number(item.qty) <= 0)) {
+      showToast(`Qty item ${index + 1} harus lebih besar dari nol.`, "error", "Validasi Item");
       return false;
     }
     if (item.qty !== "" && (!Number.isFinite(Number(item.qty)) || Number(item.qty) < 0)) {
@@ -689,17 +782,18 @@ function renderDetail() {
   const fields = record.fields || {};
   const displayFields = isInlineEditing && editDraft ? editDraft : fields;
   document.getElementById("activeWorkOrderLabel").textContent = fields["WO No"] || "Detail Work Order";
+  const visibleFieldDefs = FIELD_DEFS.filter(definition => !definition.hidden);
   const actions = isInlineEditing
     ? '<button class="btn btn-ghost btn-sm" type="button" data-detail-action="cancel">Batal Edit</button><button class="btn btn-primary btn-sm" type="button" data-detail-action="save"><i class="bi bi-check2"></i> Simpan</button>'
     : '<button class="btn btn-ghost btn-sm" type="button" data-detail-action="edit"><i class="bi bi-pencil-square"></i> Edit</button><button class="btn btn-ghost btn-sm" type="button" data-detail-action="add-backlog"><i class="bi bi-kanban"></i> Tambah ke Backlog</button><button class="btn btn-ghost btn-sm" type="button" data-detail-action="view-backlog"><i class="bi bi-box-arrow-up-right"></i> Lihat Backlog</button><button class="btn btn-ghost btn-sm" type="button" data-detail-action="create-mr"><i class="bi bi-cart-plus"></i> Create Material Request</button><button class="btn btn-icon del" type="button" data-detail-action="delete" title="Hapus Work Order"><i class="bi bi-trash3"></i> Hapus</button>';
   detail.innerHTML = `
-    <div class="doc-summary-box">
+    <div class="doc-summary-box wo-sticky-summary">
       <div><strong class="wo-detail-title">${escapeHtml(fields["WO No"] || "Work Order tanpa nomor")}</strong>
-        <div class="wo-detail-subtitle">${escapeHtml(fields["Equipment No"] || "-")} · ${escapeHtml(fields["Equipment Name"] || "Equipment belum diisi")} · Baris ${escapeHtml(record.rowNumber)} · Link ${escapeHtml(fields.Link_Code || "belum dibuat")}</div></div>
-      <div class="wo-detail-actions">${actions}</div>
+        <div class="wo-detail-subtitle">${escapeHtml(fields["Equipment No"] || "-")} · ${escapeHtml(fields["Equipment Name"] || "Equipment belum diisi")} · Baris ${escapeHtml(record.rowNumber)}</div></div>
+      <div class="wo-detail-actions no-print">${actions}</div>
     </div>
     <div class="doc-meta-grid wo-detail-grid">
-      ${FIELD_DEFS.map(definition => `<div class="meta-item wo-detail-field${definition.wide ? " wo-detail-field-wide" : ""}">
+      ${visibleFieldDefs.map(definition => `<div class="meta-item wo-detail-field${definition.wide ? " wo-detail-field-wide" : ""}">
         <span>${escapeHtml(definition.label)}${definition.required ? " *" : ""}</span>
         ${isInlineEditing ? renderFieldInput(definition, displayFields[definition.key], false, "edit") :
           `<div class="wo-readonly">${escapeHtml(definition.type === "date" ? formatDate(fields[definition.key]) : fields[definition.key] || "-")}</div>`}
@@ -869,6 +963,7 @@ async function saveInlineEdit() {
     const response = await callGasApi({
       action: "updateRecord",
       rowNumber: record.rowNumber,
+      linkCode: getRecordValue(record, "Link_Code"),
       fields,
       items,
       expected: editOriginal || record.fields
@@ -903,6 +998,7 @@ async function deleteSelectedRecord() {
     const response = await callGasApi({
       action: "deleteRecord",
       rowNumber: record.rowNumber,
+      linkCode: getRecordValue(record, "Link_Code"),
       expected: record.fields
     });
     selectedRowNumber = null;
@@ -934,6 +1030,7 @@ async function ensureWorkOrderLinkCode(record) {
   const response = await callGasApi({
     action: "ensureLinkCode",
     rowNumber: record.rowNumber,
+    linkCode: getRecordValue(record, "Link_Code"),
     expected: { "WO No": getRecordValue(record, "WO No"), Link_Code: getRecordValue(record, "Link_Code") }
   });
   applyServerData(response);
@@ -944,14 +1041,229 @@ async function ensureWorkOrderLinkCode(record) {
 async function getBacklogByLinkCode(linkCode) {
   const response = await callExternalApi(getBacklogApiUrl(), { action: "getData" }, "Backlog");
   if (!Array.isArray(response.records)) throw new Error("Respons Backlog tidak menyertakan daftar records.");
+  applyBacklogRecords(response.records, response.dropdowns);
+  renderList();
+  renderTable();
   return response.records.find(item =>
     String((item.fields || {})["Link_Code"] || "").trim() === String(linkCode || "").trim()
   ) || null;
 }
 
-function openBacklogForLink(linkCode) {
-  const url = new URL(`../backlog/?linkCode=${encodeURIComponent(linkCode)}`, window.location.href);
-  window.location.assign(url.href);
+const BACKLOG_POPUP_FIELDS = [
+  "Date Found",
+  "Event",
+  "Equipment No",
+  "Equipment Name",
+  "Type",
+  "HM",
+  "Critical/Priorities",
+  "Execution Plan",
+  "Est.Duration (Hours)",
+  "Material Status",
+  "Document No",
+  "Status",
+  "Date Closed",
+  "Anomaly/WO Description",
+  "Action Required",
+  "Sparepart Need",
+  "Remarks"
+];
+
+const BACKLOG_POPUP_DROPDOWNS = {
+  Event: ["Repair", "Service", "Overhaul", "Predictive", "Backlog", "Idle Asset"],
+  "Critical/Priorities": ["P1-Low", "P2-Medium", "P3-Urgent"],
+  "Material Status": ["MR Released", "PR to PO", "PO Release Waiting SCM", "On Stock"],
+  Status: ["Open", "Scheduled", "Finish"]
+};
+
+function backlogStatusPillClass(value) {
+  const status = String(value || "").trim().toLowerCase();
+  if (status === "finish" || status === "finished") return "pill-done";
+  if (status === "scheduled") return "pill-info";
+  return "pill-pending";
+}
+
+function closeBacklogModal() {
+  const modal = document.getElementById("backlogModal");
+  const card = document.getElementById("backlogModalCard");
+  modal.classList.remove("minimized-backdrop");
+  card.classList.remove("minimized", "maximized");
+  activeBacklogModalState = { linkCode: "", record: null, isEditing: false };
+  setModalOpen("backlogModal", false);
+}
+
+function toggleMinimizeBacklogModal() {
+  const modal = document.getElementById("backlogModal");
+  const card = document.getElementById("backlogModalCard");
+  card.classList.remove("maximized");
+  const isMinimized = card.classList.toggle("minimized");
+  modal.classList.toggle("minimized-backdrop", isMinimized);
+}
+
+function toggleMaximizeBacklogModal() {
+  const modal = document.getElementById("backlogModal");
+  const card = document.getElementById("backlogModalCard");
+  card.classList.remove("minimized");
+  modal.classList.remove("minimized-backdrop");
+  card.classList.toggle("maximized");
+}
+
+function renderBacklogPopupInput(field, value) {
+  const id = `backlogModalField_${field.replace(/[^a-z0-9]+/gi, "_")}`;
+  const common = `id="${id}" data-backlog-field="${escapeHtml(field)}"`;
+  if (Object.prototype.hasOwnProperty.call(BACKLOG_POPUP_DROPDOWNS, field)) {
+    const serverOpts = Array.isArray(backlogDropdownLists[field]) ? backlogDropdownLists[field] : [];
+    const opts = Array.from(new Set([...serverOpts, ...BACKLOG_POPUP_DROPDOWNS[field], ...(value ? [String(value)] : [])].filter(Boolean)));
+    return `<select ${common} class="inline-select"><option value="">– Pilih –</option>${opts.map(option =>
+      `<option value="${escapeHtml(option)}" ${String(option) === String(value) ? "selected" : ""}>${escapeHtml(option)}</option>`
+    ).join("")}</select>`;
+  }
+  if (["Date Found", "Execution Plan", "Date Closed"].includes(field)) {
+    return `<input ${common} class="inline-input" type="date" value="${escapeHtml(normalizeDateInput(value))}">`;
+  }
+  if (["HM", "Est.Duration (Hours)"].includes(field)) {
+    return `<input ${common} class="inline-input" type="number" min="0" step="any" value="${escapeHtml(value == null ? "" : value)}">`;
+  }
+  if (["Anomaly/WO Description", "Action Required", "Sparepart Need", "Remarks"].includes(field)) {
+    return `<textarea ${common} class="inline-input" rows="3">${escapeHtml(value == null ? "" : value)}</textarea>`;
+  }
+  return `<input ${common} class="inline-input" type="text" value="${escapeHtml(value == null ? "" : value)}">`;
+}
+
+function renderBacklogModalContent() {
+  const body = document.getElementById("backlogModalBody");
+  const titleEl = document.getElementById("backlogModalTitle");
+  const editBtn = document.getElementById("editBacklogModalButton");
+  const saveBtn = document.getElementById("saveBacklogModalButton");
+  const cancelBtn = document.getElementById("cancelEditBacklogModalButton");
+  const record = activeBacklogModalState.record;
+
+  if (!record) {
+    titleEl.innerHTML = '<i class="bi bi-kanban"></i> Detail Backlog';
+    body.innerHTML = '<div class="wo-empty">Data Backlog tidak ditemukan.</div>';
+    editBtn.hidden = true;
+    saveBtn.hidden = true;
+    cancelBtn.hidden = true;
+    return;
+  }
+
+  const fields = record.fields || {};
+  const isEditing = activeBacklogModalState.isEditing;
+  const equipmentTitle = [fields["Equipment No"], fields["Equipment Name"]].filter(Boolean).join(" · ") || "Backlog";
+  titleEl.innerHTML = `<i class="bi bi-kanban"></i> ${isEditing ? "Edit Backlog" : "Detail Backlog"} — ${escapeHtml(equipmentTitle)}`;
+
+  editBtn.hidden = isEditing;
+  saveBtn.hidden = !isEditing;
+  cancelBtn.hidden = !isEditing;
+
+  const wideFields = new Set(["Anomaly/WO Description", "Action Required", "Sparepart Need", "Remarks"]);
+  body.innerHTML = `
+    <div class="doc-summary-box wo-backlog-popup-head">
+      <div>
+        <strong class="wo-detail-title">${escapeHtml(fields["Equipment Name"] || "Equipment belum diisi")}</strong>
+        <div class="wo-detail-subtitle">${escapeHtml(fields["Equipment No"] || "-")} · Doc No: ${escapeHtml(fields["Document No"] || "-")} · Baris ${escapeHtml(record.rowIndex || "-")}</div>
+      </div>
+      <div class="wo-backlog-popup-badges">
+        <span class="pill-badge ${backlogStatusPillClass(fields.Status)}">${escapeHtml(fields.Status || "Open")}</span>
+        ${fields["Critical/Priorities"] ? `<span class="pill-badge pill-urgent">${escapeHtml(fields["Critical/Priorities"])}</span>` : ""}
+      </div>
+    </div>
+    <div class="doc-meta-grid wo-detail-grid">
+      ${BACKLOG_POPUP_FIELDS.map(field => {
+        const raw = fields[field];
+        const isDate = ["Date Found", "Execution Plan", "Date Closed"].includes(field);
+        const displayValue = isDate ? formatDate(raw) : (raw == null || raw === "" ? "-" : String(raw));
+        return `<div class="meta-item wo-detail-field${wideFields.has(field) ? " wo-detail-field-wide" : ""}">
+          <span>${escapeHtml(field)}</span>
+          ${isEditing ? renderBacklogPopupInput(field, raw) : `<div class="wo-readonly">${escapeHtml(displayValue)}</div>`}
+        </div>`;
+      }).join("")}
+    </div>`;
+}
+
+function openBacklogPopup(backlogRecord) {
+  if (!backlogRecord) return;
+  const card = document.getElementById("backlogModalCard");
+  const modal = document.getElementById("backlogModal");
+  card.classList.remove("minimized", "maximized");
+  modal.classList.remove("minimized-backdrop");
+  activeBacklogModalState = {
+    linkCode: String((backlogRecord.fields || {}).Link_Code || "").trim(),
+    record: backlogRecord,
+    isEditing: false
+  };
+  renderBacklogModalContent();
+  setModalOpen("backlogModal", true);
+}
+
+async function refreshActiveBacklogModal() {
+  if (!activeBacklogModalState.linkCode) return;
+  const button = document.getElementById("refreshBacklogModalButton");
+  button.disabled = true;
+  try {
+    const refreshed = await getBacklogByLinkCode(activeBacklogModalState.linkCode);
+    if (!refreshed) {
+      showToast("Backlog ini tidak lagi ditemukan di server.", "info");
+      closeBacklogModal();
+      return;
+    }
+    activeBacklogModalState.record = refreshed;
+    activeBacklogModalState.isEditing = false;
+    renderBacklogModalContent();
+    showToast("Data Backlog berhasil diperbarui.", "success");
+  } catch (error) {
+    showToast(error.message, "error", "Gagal Memuat Backlog");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function saveActiveBacklogModal() {
+  const record = activeBacklogModalState.record;
+  if (!record) return;
+  const body = document.getElementById("backlogModalBody");
+  const updatedFields = Object.assign({}, record.fields || {});
+  BACKLOG_POPUP_FIELDS.forEach(field => {
+    const input = body.querySelector(`[data-backlog-field="${field}"]`);
+    if (input) updatedFields[field] = input.value.trim();
+  });
+
+  for (const numField of ["HM", "Est.Duration (Hours)"]) {
+    if (updatedFields[numField] !== "" && (!Number.isFinite(Number(updatedFields[numField])) || Number(updatedFields[numField]) < 0)) {
+      showToast(`${numField} harus berupa angka nol atau lebih.`, "error", "Validasi Backlog");
+      return;
+    }
+  }
+  const statusLower = String(updatedFields.Status || "").trim().toLowerCase();
+  if ((statusLower === "finish" || statusLower === "finished") && !String(updatedFields["Date Closed"] || "").trim()) {
+    showToast("Date Closed wajib diisi saat Status Finish.", "error", "Validasi Backlog");
+    return;
+  }
+  if (statusLower === "scheduled" && !String(updatedFields["Execution Plan"] || "").trim()) {
+    showToast("Execution Plan wajib diisi saat Status Scheduled.", "error", "Validasi Backlog");
+    return;
+  }
+
+  showSaveLoading("Menyimpan Backlog");
+  try {
+    const response = await callExternalApi(getBacklogApiUrl(), {
+      action: "updateRecord",
+      record: { rowIndex: record.rowIndex, fields: updatedFields }
+    }, "Backlog");
+    if (Array.isArray(response.records)) {
+      applyBacklogRecords(response.records, response.dropdowns);
+      renderList();
+      renderTable();
+      const updated = backlogByLinkCode[activeBacklogModalState.linkCode] || response.records.find(item => item.rowIndex === record.rowIndex);
+      if (updated) activeBacklogModalState.record = updated;
+    }
+    activeBacklogModalState.isEditing = false;
+    renderBacklogModalContent();
+    Swal.close();
+    showToast("Backlog berhasil diperbarui.", "success");
+  } catch (error) {
+    Swal.fire({ icon: "error", title: "Gagal Simpan Backlog", text: error.message });
+  }
 }
 
 async function addSelectedToBacklog() {
@@ -965,7 +1277,7 @@ async function addSelectedToBacklog() {
     const existing = await getBacklogByLinkCode(getRecordValue(record, "Link_Code"));
     if (existing) {
       showToast("Backlog dengan Link_Code ini sudah tersedia.", "info", "Backlog Terhubung");
-      openBacklogForLink(getRecordValue(record, "Link_Code"));
+      openBacklogPopup(existing);
       return;
     }
   } catch (error) {
@@ -983,12 +1295,19 @@ async function addSelectedToBacklog() {
 
   const materialSummary = getRecordItems(record)
     .filter(item => item.materialCode || item.itemName)
-    .map(item => `${item.materialCode} ${item.itemName} (Qty ${item.qty || 0})`)
-    .join("; ");
+    .map(item => {
+      const code = String(item.materialCode || "").trim();
+      const name = String(item.itemName || "").trim();
+      const qty = item.qty === "" || item.qty == null ? 0 : item.qty;
+      const unit = String(item.unit || "").trim();
+      const label = [code, name].filter(Boolean).join(" ");
+      return `- ${label} (Qty ${qty}${unit})`;
+    })
+    .join("\n");
   const backlogFields = {
     "Date Found": normalizeDateInput(fields["Tanggal WO"]),
     Event: fields.Event || "",
-    "Equipment No": fields["Equipment No"] || "",
+    "Equipment No": String(fields["Equipment No"] || ""),
     "Equipment Name": fields["Equipment Name"] || "",
     Type: fields.Type || "",
     HM: fields.HM || "",
@@ -999,7 +1318,7 @@ async function addSelectedToBacklog() {
     "Est.Duration (Hours)": fields["Planning Hours"] || "",
     "Sparepart Need": materialSummary,
     "Material Status": "",
-    "Document No": fields["WO No"] || "",
+    "Document No": String(fields["WO No"] || ""),
     Status: "Open",
     "Date Closed": "",
     Remarks: `Dibuat dari Work Order ${fields["WO No"] || ""}.`,
@@ -1017,6 +1336,9 @@ async function addSelectedToBacklog() {
     )) {
       throw new Error("Backlog tersimpan, tetapi respons server tidak mengonfirmasi Link_Code.");
     }
+    applyBacklogRecords(response.records, response.dropdowns);
+    renderList();
+    renderTable();
     Swal.close();
     showToast("Backlog berhasil dibuat dan terhubung ke Work Order.", "success");
   } catch (error) {
@@ -1037,7 +1359,7 @@ async function viewSelectedBacklog() {
       showToast("Backlog dengan Link_Code ini belum ada. Gunakan Tambah ke Backlog terlebih dahulu.", "info");
       return;
     }
-    openBacklogForLink(linkCode);
+    openBacklogPopup(backlog);
   } catch (error) {
     Swal.fire({ icon: "error", title: "Gagal Membuka Backlog", text: error.message });
   }
@@ -1180,10 +1502,15 @@ async function submitMaterialRequest(event) {
     const response = await callGasApi({
       action: "updateRecord",
       rowNumber: record.rowNumber,
+      linkCode: getRecordValue(record, "Link_Code"),
       fields: updatedFields,
       items: linkedItems,
       expected: record.fields
     });
+    isInlineEditing = false;
+    editDraft = null;
+    editOriginal = null;
+    editOriginalItems = [];
     applyServerData(response);
     saveLocalSnapshot();
     setModalOpen("materialRequestModal", false);
@@ -1206,10 +1533,14 @@ function exportToExcel() {
     showToast("Library export Excel belum termuat.", "error");
     return;
   }
+  const textColumns = new Set(["WO No", "Equipment No", "Serial No", "MR No", "Material Code", "Link_Code"]);
   const columns = FIELD_DEFS.map(definition => definition.key);
   const rows = [
     columns,
-    ...filteredRecords.map(record => columns.map(column => getRecordValue(record, column)))
+    ...filteredRecords.map(record => columns.map(column => {
+      const value = getRecordValue(record, column);
+      return textColumns.has(column) && value !== "" ? String(value) : value;
+    }))
   ];
   const workbook = XLSX.utils.book_new();
   const worksheet = XLSX.utils.aoa_to_sheet(rows);
@@ -1217,17 +1548,68 @@ function exportToExcel() {
   const itemRows = [["Link_Code", "WO No", "MR No", "Material Code", "Item Name", "Qty", "Unit"]];
   filteredRecords.forEach(record => getRecordItems(record).forEach(item => {
     itemRows.push([
-      getRecordValue(record, "Link_Code"),
-      getRecordValue(record, "WO No"),
-      item.mrNo,
-      item.materialCode,
-      item.itemName,
+      String(getRecordValue(record, "Link_Code") || ""),
+      String(getRecordValue(record, "WO No") || ""),
+      String(item.mrNo || ""),
+      String(item.materialCode || ""),
+      String(item.itemName || ""),
       item.qty,
-      item.unit
+      String(item.unit || "")
     ]);
   }));
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(itemRows), "Work Order Items");
   XLSX.writeFile(workbook, `Work_Order_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+function formatPrintTimestamp() {
+  return new Date().toLocaleString("id-ID", {
+    day: "2-digit", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit"
+  });
+}
+
+function prepareWorkOrderPrint() {
+  const stamp = `Dicetak: ${formatPrintTimestamp()}`;
+  document.getElementById("rekapPrintDate").textContent = stamp;
+  document.getElementById("detailPrintDate").textContent = stamp;
+
+  if (currentView === "detail") {
+    const record = getSelectedRecord();
+    const fields = record ? (record.fields || {}) : {};
+    document.getElementById("detailPrintMeta").textContent = record
+      ? `WO No: ${fields["WO No"] || "-"} • Equipment: ${[fields["Equipment No"], fields["Equipment Name"]].filter(Boolean).join(" - ") || "-"} • Status: ${fields.Status || "-"}`
+      : "MTC Planner • Dokumen Detail Work Order";
+    document.body.classList.remove("wo-print-rekap");
+    document.body.classList.add("wo-print-detail");
+  } else {
+    const filterParts = [];
+    const ev = document.getElementById("filterEvent").value;
+    const pr = document.getElementById("filterPriority").value;
+    const st = document.getElementById("filterStatus").value;
+    const q = document.getElementById("filterSearch").value.trim();
+    if (ev !== "ALL") filterParts.push(`Event: ${ev}`);
+    if (pr !== "ALL") filterParts.push(`Priority: ${pr}`);
+    if (st !== "ALL") filterParts.push(`Status: ${st}`);
+    if (q) filterParts.push(`Cari: "${q}"`);
+    const filterInfo = filterParts.length ? ` • Filter (${filterParts.join(", ")})` : "";
+    document.getElementById("rekapPrintMeta").textContent =
+      `MTC Planner • ${filteredRecords.length.toLocaleString("id-ID")} Work Order${filterInfo}`;
+    document.body.classList.remove("wo-print-detail");
+    document.body.classList.add("wo-print-rekap");
+  }
+}
+
+function restoreWorkOrderAfterPrint() {
+  document.body.classList.remove("wo-print-rekap", "wo-print-detail");
+}
+
+function handlePrintClick() {
+  if (currentView === "detail" && !getSelectedRecord()) {
+    showToast("Pilih Work Order terlebih dahulu untuk mencetak Rincian Work Order.", "info");
+    return;
+  }
+  prepareWorkOrderPrint();
+  window.print();
 }
 
 function openApiModal() {
@@ -1250,6 +1632,9 @@ function saveApiUrl(event) {
 document.getElementById("refreshButton").addEventListener("click", () => loadData({ showSuccess: true, forceRefresh: true }));
 document.getElementById("apiConfigButton").addEventListener("click", openApiModal);
 document.getElementById("exportButton").addEventListener("click", exportToExcel);
+document.getElementById("printButton").addEventListener("click", handlePrintClick);
+window.addEventListener("beforeprint", prepareWorkOrderPrint);
+window.addEventListener("afterprint", restoreWorkOrderAfterPrint);
 document.getElementById("filterEvent").addEventListener("change", applyFilters);
 document.getElementById("filterPriority").addEventListener("change", applyFilters);
 document.getElementById("filterStatus").addEventListener("change", applyFilters);
@@ -1335,6 +1720,21 @@ document.getElementById("apiForm").addEventListener("submit", saveApiUrl);
 document.getElementById("closeMaterialRequestButton").addEventListener("click", () => setModalOpen("materialRequestModal", false));
 document.getElementById("cancelMaterialRequestButton").addEventListener("click", () => setModalOpen("materialRequestModal", false));
 document.getElementById("materialRequestForm").addEventListener("submit", submitMaterialRequest);
+document.getElementById("closeBacklogButton").addEventListener("click", closeBacklogModal);
+document.getElementById("closeBacklogFooterButton").addEventListener("click", closeBacklogModal);
+document.getElementById("minimizeBacklogButton").addEventListener("click", toggleMinimizeBacklogModal);
+document.getElementById("maximizeBacklogButton").addEventListener("click", toggleMaximizeBacklogModal);
+document.getElementById("refreshBacklogModalButton").addEventListener("click", refreshActiveBacklogModal);
+document.getElementById("editBacklogModalButton").addEventListener("click", () => {
+  if (!activeBacklogModalState.record) return;
+  activeBacklogModalState.isEditing = true;
+  renderBacklogModalContent();
+});
+document.getElementById("cancelEditBacklogModalButton").addEventListener("click", () => {
+  activeBacklogModalState.isEditing = false;
+  renderBacklogModalContent();
+});
+document.getElementById("saveBacklogModalButton").addEventListener("click", saveActiveBacklogModal);
 
 document.body.addEventListener("focusin", handleAutocompleteFocus);
 document.body.addEventListener("input", handleAutocompleteInput);
@@ -1350,6 +1750,7 @@ document.addEventListener("click", event => {
 window.addEventListener("resize", hideSuggestPopups);
 document.addEventListener("scroll", hideSuggestPopups, true);
 
+restoreBacklogSnapshot();
 const hasCachedData = restoreLocalSnapshot();
 loadSharedCatalogs();
 loadData({ background: hasCachedData });

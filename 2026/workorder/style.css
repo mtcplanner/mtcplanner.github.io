@@ -272,6 +272,78 @@ html, body {
   box-shadow: 0 0 0 5px #e0f2fe;
 }
 
+@keyframes wo-backlog-blink {
+  0%, 100% { background-color: #fefce8; }
+  50% { background-color: #fef08a; }
+}
+
+table.mr-table tbody tr.wo-row-has-backlog td {
+  background-color: #fef9c3;
+  animation: wo-backlog-blink 1.4s ease-in-out infinite;
+}
+
+table.mr-table tbody tr.wo-row-has-backlog:hover td {
+  background-color: #fef08a;
+}
+
+table.mr-table tbody tr.clickable-row.selected td {
+  background-color: #e0f2fe;
+}
+
+table.mr-table tbody tr.wo-row-has-backlog.selected td {
+  box-shadow: inset 0 2px 0 #0284c7, inset 0 -2px 0 #0284c7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  table.mr-table tbody tr.wo-row-has-backlog td {
+    animation: none;
+    background-color: #fef9c3;
+  }
+}
+
+.detail-scroll {
+  padding-top: 0;
+}
+
+.wo-sticky-summary {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  margin: 0 -12px;
+  padding: 12px 12px 10px;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  border-radius: 0;
+  background: #f8fafc;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+#backlogModalBody {
+  overflow-y: auto;
+}
+
+.wo-backlog-popup-head {
+  margin-bottom: 4px;
+}
+
+.wo-backlog-popup-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+#backlogModalBody textarea.inline-input {
+  min-height: 68px;
+  resize: vertical;
+}
+
+.wo-print-header,
+.wo-print-signatures {
+  display: none;
+}
+
 .swal2-container {
   z-index: 10050 !important;
 }
@@ -279,6 +351,11 @@ html, body {
 @media (max-width: 900px) {
   .mr-workbench {
     height: auto;
+  }
+
+  .mr-detail-panel,
+  .view-section {
+    overflow: visible;
   }
 }
 
@@ -297,5 +374,228 @@ html, body {
   .wo-detail-field-wide,
   .wo-form-field-wide {
     grid-column: auto;
+  }
+}
+
+@page wo-landscape {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+@page wo-portrait {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  html, body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  .mr-header,
+  .mr-toolbar,
+  .mr-list-panel,
+  .detail-head,
+  .modal-backdrop,
+  .toast-container,
+  .wo-suggest-popup,
+  .no-print {
+    display: none !important;
+  }
+
+  .mr-workbench {
+    display: block !important;
+    height: auto !important;
+    margin: 0 !important;
+  }
+
+  .mr-detail-panel {
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .wo-print-header {
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid #0f172a;
+  }
+
+  .wo-print-header h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+
+  .wo-print-header p {
+    margin: 2px 0 0;
+    font-size: 10px;
+    color: #475569;
+  }
+
+  .wo-print-date {
+    font-size: 9.5px;
+    font-weight: 600;
+    color: #475569;
+    white-space: nowrap;
+  }
+
+  body.wo-print-rekap {
+    page: wo-landscape;
+  }
+
+  body.wo-print-rekap #rekapView {
+    display: block !important;
+    overflow: visible !important;
+  }
+
+  body.wo-print-rekap #detailView {
+    display: none !important;
+  }
+
+  body.wo-print-rekap .wo-print-rekap-header {
+    display: flex !important;
+  }
+
+  body.wo-print-rekap .table-scroll {
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  body.wo-print-rekap table.mr-table {
+    width: 100% !important;
+    font-size: 8.5px !important;
+  }
+
+  body.wo-print-rekap table.mr-table th,
+  body.wo-print-rekap table.mr-table td {
+    padding: 4px 5px !important;
+    white-space: normal !important;
+  }
+
+  body.wo-print-rekap table.mr-table thead {
+    display: table-header-group;
+  }
+
+  body.wo-print-rekap table.mr-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  body.wo-print-rekap table.mr-table tbody tr.wo-row-has-backlog td {
+    background-color: #fef9c3 !important;
+    animation: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.wo-print-detail {
+    page: wo-portrait;
+  }
+
+  body.wo-print-detail #rekapView {
+    display: none !important;
+  }
+
+  body.wo-print-detail #detailView {
+    display: block !important;
+    overflow: visible !important;
+  }
+
+  body.wo-print-detail .wo-print-detail-header {
+    display: flex !important;
+  }
+
+  body.wo-print-detail .detail-scroll {
+    overflow: visible !important;
+    padding: 0 !important;
+    gap: 10px !important;
+  }
+
+  body.wo-print-detail .wo-sticky-summary {
+    position: static !important;
+    margin: 0 !important;
+    padding: 8px 10px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+  }
+
+  body.wo-print-detail .wo-detail-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  body.wo-print-detail .wo-detail-field-wide {
+    grid-column: 1 / -1 !important;
+  }
+
+  body.wo-print-detail .wo-readonly {
+    background: #fff !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  body.wo-print-detail .wo-items-section {
+    margin-top: 4px !important;
+    border-color: #cbd5e1 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  body.wo-print-detail .wo-items-scroll {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  body.wo-print-detail .wo-items-table {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  body.wo-print-detail .wo-items-table th:last-child,
+  body.wo-print-detail .wo-items-table td:last-child {
+    display: none !important;
+  }
+
+  body.wo-print-detail .wo-print-signatures {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    margin-top: 18px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  body.wo-print-detail .wo-sign-box {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 8px 10px;
+    text-align: center;
+    font-size: 9.5px;
+    color: #334155;
+  }
+
+  body.wo-print-detail .wo-sign-box span {
+    display: block;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  body.wo-print-detail .wo-sign-line {
+    height: 36px;
+    border-bottom: 1px solid #64748b;
+    margin: 8px 0 4px;
+  }
+
+  body.wo-print-detail .wo-sign-box small {
+    font-size: 8.5px;
+    color: #64748b;
   }
 }
