@@ -161,7 +161,7 @@
     </div>
   </div>
 
-  <div class="modal-backdrop" id="apiConfigModal">
+<div class="modal-backdrop" id="apiConfigModal">
     <div class="modal-card">
       <div class="modal-header">
         <h3><i class="bi bi-gear"></i> Konfigurasi Endpoint GAS</h3>
@@ -175,8 +175,47 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" onclick="closeApiConfigModal()">Tutup</button>
-        <button type="button" class="btn btn-primary" onclick="saveApiConfig()">Simpan &amp; Muat</button>
+        <button type="button" class="btn btn-primary" onclick="saveApiConfig()">Simpan & Muat</button>
       </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="createMrFromBacklogModal" aria-hidden="true">
+    <div class="modal-card modal-xl" role="dialog" aria-modal="true" aria-labelledby="createMrFromBacklogModalTitle">
+      <header class="modal-header">
+        <h3 id="createMrFromBacklogModalTitle"><i class="bi bi-cart-plus"></i> Buat Material Request dari Backlog</h3>
+        <button type="button" class="modal-close" onclick="closeCreateMrFromBacklogModal()" aria-label="Tutup">&times;</button>
+      </header>
+      <form id="createMrFromBacklogForm" onsubmit="submitCreateMrFromBacklog(event)">
+        <input type="hidden" id="createMrFromBacklogRowIndex" name="rowIndex" />
+        <div class="modal-body">
+          <div class="section-caption">Informasi Material Request</div>
+          <div class="form-grid-4">
+            <div class="form-field"><label for="blMrNo">No Material Request <span class="required">*</span></label><input id="blMrNo" name="noMr" type="text" required /></div>
+            <div class="form-field"><label for="blMrDate">Date <span class="required">*</span></label><input id="blMrDate" name="date" type="date" required /></div>
+            <div class="form-field"><label for="blMrPic">PIC Request <span class="required">*</span></label><input id="blMrPic" name="picRequest" type="text" required /></div>
+            <div class="form-field"><label for="blMrCostCenter">Cost Center <span class="required">*</span></label><select id="blMrCostCenter" name="costCenter" required></select></div>
+            <div class="form-field"><label for="blMrPriority">Priorities <span class="required">*</span></label><select id="blMrPriority" name="priorities" required></select></div>
+            <div class="form-field"><label for="blMrEvent">Event <span class="required">*</span></label><select id="blMrEvent" name="event" required></select></div>
+          </div>
+          <div class="section-caption">Item Material (dari Sparepart Need Backlog)</div>
+          <div class="table-scroll" style="max-height: 300px;">
+            <table class="mr-table">
+              <thead>
+                <tr>
+                  <th>No</th><th>Material Code</th><th>Item Name</th><th>Item Size</th><th>Qty</th><th>Unit</th>
+                  <th>Condition</th><th>No PR</th><th>Qty Received</th><th>Remaining Qty</th><th>Status</th><th>Remarks</th>
+                </tr>
+              </thead>
+              <tbody id="blMrItemsBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeCreateMrFromBacklogModal()">Batal</button>
+          <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle"></i> Simpan Material Request</button>
+        </div>
+      </form>
     </div>
   </div>
 

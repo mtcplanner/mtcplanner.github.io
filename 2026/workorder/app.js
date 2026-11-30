@@ -1455,21 +1455,6 @@ async function addSelectedToBacklog() {
   let record = getSelectedRecord();
   if (!record) return;
 
-  const existingLinkCode = String(getRecordValue(record, "Link_Code") || "").trim();
-  if (existingLinkCode) {
-    try {
-      const existing = await getBacklogByLinkCode(existingLinkCode);
-      if (existing) {
-        showToast("Backlog dengan Link_Code ini sudah tersedia.", "info", "Backlog Terhubung");
-        openBacklogPopup(existing);
-        return;
-      }
-    } catch (error) {
-      Swal.fire({ icon: "error", title: "Gagal Memeriksa Backlog", text: error.message });
-      return;
-    }
-  }
-
   const woStatus = String(getRecordValue(record, "Status") || "").trim().toLowerCase();
   if (woStatus !== "finish" && woStatus !== "finished") {
     Swal.fire({
@@ -1748,9 +1733,7 @@ function openMaterialRequestModal() {
 }
 
 function toMaterialRequestDate(value) {
-  const iso = normalizeDateInput(value) || new Date().toISOString().slice(0, 10);
-  const parts = iso.split("-");
-  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : iso;
+  return normalizeDateInput(value) || new Date().toISOString().slice(0, 10);
 }
 
 async function submitMaterialRequest(event) {
@@ -1773,12 +1756,12 @@ async function submitMaterialRequest(event) {
   const allItems = getRecordItems(record);
   const sourceEntries = [];
   allItems.forEach((item, rawIdx) => {
-    if (item.materialCode || item.itemName) {
+    if ((item.materialCode || item.itemName) && !String(item.mrNo || "").trim()) {
       sourceEntries.push({ item, rawIdx });
     }
   });
   if (!sourceEntries.length) {
-    showToast("Work Order ini belum memiliki item material.", "error");
+    showToast("Semua item material sudah memiliki No MR atau belum diisi.", "info");
     return;
   }
 
@@ -1807,11 +1790,11 @@ async function submitMaterialRequest(event) {
         itemSize: catalogItem.itemSize || "",
         qty,
         unit: catalogItem.unit || item.unit || "",
-        materialCondition: "Need Order",
+        materialCondition: (item.statusBarang || "").toLowerCase() === "posted" ? "On Stock" : "Need Order",
         noPr: "",
-        qtyReceived: 0,
-        remainingQty: qty,
-        status: "Open",
+        qtyReceived: (item.statusBarang || "").toLowerCase() === "posted" ? qty : 0,
+        remainingQty: (item.statusBarang || "").toLowerCase() === "posted" ? 0 : qty,
+        status: (item.statusBarang || "").toLowerCase() === "posted" ? "Close" : "Open",
         remarks: `Work Order ${getRecordValue(record, "WO No") || ""}`
       }
     });
