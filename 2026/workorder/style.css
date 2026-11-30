@@ -112,7 +112,7 @@ html, body {
 }
 
 .wo-items-table {
-  min-width: 720px;
+  min-width: 820px;
 }
 
 .wo-items-table th,
@@ -123,27 +123,46 @@ html, body {
 
 .wo-items-table th:last-child,
 .wo-items-table td:last-child {
-  width: 42px;
+  width: 72px;
   text-align: center;
 }
 
-.wo-items-table input {
+.wo-items-table input,
+.wo-items-table select {
   width: 100%;
   min-width: 80px;
   padding: 6px 7px;
   border: 1px solid #cbd5e1;
   border-radius: var(--radius-sm);
   color: var(--text-primary);
+  background: #fff;
   font-size: 11px;
 }
 
-.wo-items-table input:focus {
+.wo-items-table input:focus,
+.wo-items-table select:focus {
   border-color: var(--primary);
   outline: 2px solid var(--primary-glow);
 }
 
-.wo-items-table .wo-item-unit {
-  min-width: 55px;
+.wo-items-table .wo-item-unit,
+.wo-items-table .wo-item-status {
+  min-width: 68px;
+}
+
+.btn-xs {
+  padding: 3px 8px;
+  font-size: 10px;
+  border-radius: 5px;
+}
+
+.wo-post-btn {
+  white-space: nowrap;
+}
+
+.wo-posted-done {
+  color: #16a34a;
+  font-size: 14px;
 }
 
 .wo-detail-items {
@@ -272,6 +291,17 @@ html, body {
   box-shadow: 0 0 0 5px #e0f2fe;
 }
 
+#workOrderTable th:nth-child(6),
+#workOrderTable tbody td.wrap-cell {
+  min-width: 220px;
+  max-width: 320px;
+  width: 280px;
+  white-space: pre-wrap !important;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
 @keyframes wo-backlog-blink {
   0%, 100% { background-color: #fefce8; }
   50% { background-color: #fef08a; }
@@ -337,6 +367,71 @@ table.mr-table tbody tr.wo-row-has-backlog.selected td {
 #backlogModalBody textarea.inline-input {
   min-height: 68px;
   resize: vertical;
+}
+
+.wo-mr-modal-card {
+  max-width: 640px;
+}
+
+.wo-mr-groups-box {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.wo-mr-groups-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #bae6fd;
+  border-radius: var(--radius-sm);
+  background: #f0f9ff;
+  color: #0369a1;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.wo-mr-groups-list {
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.wo-mr-group-card {
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-sm);
+  background: #f8fafc;
+}
+
+.wo-mr-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.wo-mr-group-head label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.wo-mr-group-input {
+  max-width: 240px;
+}
+
+.wo-mr-group-items {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  display: grid;
+  gap: 2px;
 }
 
 .wo-print-header,

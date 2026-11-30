@@ -677,7 +677,7 @@ function formatBacklogNarrative(value) {
 }
 
 function renderBacklogInlineEdit(record) {
-  const bottomDateFields = ["Date Closed", "Execution Plan"];
+  const bottomDateFields = ["Execution Plan", "Date Closed"];
   const fields = BACKLOG_EDITABLE_FIELDS.filter(field => !bottomDateFields.includes(field)).map(field =>
     renderBacklogFormField(field, getRecordValue(record, field), "backlog-inline")
   ).join("");

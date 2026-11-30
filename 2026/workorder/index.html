@@ -125,7 +125,7 @@
             </div>
             <div class="wo-items-scroll">
               <table class="mr-table wo-items-table">
-                <thead><tr><th>No MR</th><th>Material Code</th><th>Item Name</th><th>Qty</th><th>Unit</th><th></th></tr></thead>
+                <thead><tr><th>No MR</th><th>Material Code</th><th>Item Name</th><th>Qty</th><th>Unit</th><th>Status Barang</th><th></th></tr></thead>
                 <tbody id="createMaterialItemsBody"></tbody>
               </table>
             </div>
@@ -150,20 +150,31 @@
   </div>
 
   <div class="modal-backdrop" id="materialRequestModal" aria-hidden="true">
-    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="materialRequestModalTitle">
+    <section class="modal-card wo-mr-modal-card" role="dialog" aria-modal="true" aria-labelledby="materialRequestModalTitle">
       <header class="modal-header">
         <h3 id="materialRequestModalTitle"><i class="bi bi-cart-plus"></i> Buat Material Request</h3>
         <button class="modal-close" id="closeMaterialRequestButton" type="button" aria-label="Tutup">&times;</button>
       </header>
-      <form id="materialRequestForm">
+      <form id="materialRequestForm" novalidate>
         <div class="modal-body">
           <div class="form-grid-2">
-            <div class="form-field"><label for="requestMrNo">No Material Request *</label><input id="requestMrNo" required></div>
+            <div class="form-field" id="requestMrModeWrap" hidden>
+              <label for="requestMrMode">Mode Pengiriman MR *</label>
+              <select id="requestMrMode">
+                <option value="split">Pisahkan per No MR (Multi-MR)</option>
+                <option value="merge">Gabungkan ke Satu No MR</option>
+              </select>
+            </div>
+            <div class="form-field" id="requestSingleMrWrap">
+              <label for="requestMrNo" id="requestMrNoLabel">No Material Request *</label>
+              <input id="requestMrNo" placeholder="Contoh: MR2026-0001">
+            </div>
             <div class="form-field"><label for="requestPic">PIC Request *</label><input id="requestPic" required></div>
-            <div class="form-field"><label for="requestCostCenter">Cost Center *</label><input id="requestCostCenter" list="requestCostCenters" required><datalist id="requestCostCenters"></datalist></div>
+            <div class="form-field"><label for="requestCostCenter">Cost Center *</label><select id="requestCostCenter" required><option value="">– Pilih Cost Center –</option></select></div>
             <div class="form-field"><label for="requestPriority">Priorities *</label><select id="requestPriority" required></select></div>
             <div class="form-field"><label for="requestEvent">Event *</label><select id="requestEvent" required></select></div>
           </div>
+          <div class="wo-mr-groups-box" id="requestMrPreview"></div>
           <p class="wo-request-note">Item dan equipment akan diambil dari Work Order terpilih. Dokumen akan disimpan ke modul Material Request.</p>
         </div>
         <footer class="modal-footer">
