@@ -5,7 +5,7 @@
   const LEGACY_CACHE_KEY = "MTC_MATERIALCODE_CACHE_V1";
   const API_STORAGE_KEY = "MTC_MATERIALCODE_GAS_URL";
   const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbzGRpQ3sA_9Wpga7u2HwNI6rMU7VhlsFSVoE1V3Ppz0hB6I9-puoMi0MByy9m7e3xcjSg/exec";
-  const FIXED_ASSET_CATALOG_KEY = "MTC_SHARED_FIXED_ASSET_CATALOG_V1";
+  const FIXED_ASSET_CATALOG_KEY = "MTC_SHARED_FIXED_ASSET_CATALOG_V2";
   const FIXED_ASSET_API_STORAGE_KEY = "MTC_FIXED_ASSET_GAS_URL";
   const DEFAULT_FIXED_ASSET_API_URL = "https://script.google.com/macros/s/AKfycbwtezzQFRiqUdN6FrzJ1KF-3uN-AR8kNAG_vl3KnI5zcwm8ZXa7hgtEhEc-sJ8nNsf90w/exec";
   const CACHE_MAX_AGE = 15 * 60 * 1000;
@@ -257,6 +257,7 @@
         equipmentName: String(record.equipmentName || "").trim(),
         type: String(record.type || "").trim(),
         serialNo: String(record.serialNo || "").trim(),
+        manufacturer: String(record.manufacturer || "").trim(),
         hm: record.hm == null ? "" : record.hm,
         lastServiceDate: String(record.lastServiceDate || "").trim(),
         lastOverhaulDate: String(record.lastOverhaulDate || "").trim()

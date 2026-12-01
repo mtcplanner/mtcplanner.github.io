@@ -1,40 +1,62 @@
-const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbyx6AJxSK14IgU0tPyC25--L7QnJmvc-Xvse_waTG7JcmM9Z_o2tIPosHzHGlm_c5SF/exec";
+const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbyoXmRIQP36JsbaDkQbdnVhNO_WPKrfuyjXbYryyt1bLJNltCA0pdLkJ4Pe6MRP0B8rEQ/exec";
 const STORAGE_KEY_API = "MTC_PMH_GAS_URL";
-const STORAGE_KEY_SNAPSHOT = "MTC_PMH_DATA_SNAPSHOT_V1";
-const INITIAL_RENDER_ROW_LIMIT = 250;
+const STORAGE_KEY_SNAPSHOT = "MTC_PMH_INPUT_DATA_SNAPSHOT_V3";
+const PMH_SHEETS = ["Input", "BN10", "BN11", "BN16", "BN18"];
 
-const PMH_FIELDS = [
-  "Date",
-  "Equipment No",
-  "Equipment Name",
-  "Type",
-  "Serial No",
-  "HM",
-  "Service Type",
-  "Service Description",
-  "Mechanic",
-  "Cost",
-  "Status",
-  "Remarks",
-  "Link_Code"
+const PMH_MAIN_FIELDS = [
+  { key: "equipmentName", label: "Equipment Name", type: "asset-name", editable: true, assetBound: true },
+  { key: "equipmentNo", label: "Equipment No", type: "asset-number", editable: true, assetBound: true },
+  { key: "type", label: "Type", type: "text", editable: false, assetBound: true },
+  { key: "description", label: "Description", type: "text", editable: true },
+  { key: "location", label: "Lokasi", type: "select", editable: true, optionKey: "locations" },
+  { key: "interval", label: "Interval", type: "select", editable: true, optionKey: "intervals" },
+  { key: "manufacturer", label: "Manufacture", type: "text", editable: false, assetBound: true },
+  { key: "planDate", label: "Date", type: "date", editable: true, group: "Planning" },
+  { key: "planHours", label: "Number", type: "number", editable: true, group: "Planning" },
+  { key: "actualDate", label: "Date", type: "date", editable: true, group: "Actual" },
+  { key: "actualHours", label: "Number", type: "number", editable: true, group: "Actual" },
+  { key: "startExecution", label: "Start Execution", type: "datetime-local", editable: true, group: "Execution" },
+  { key: "finishExecution", label: "Finish Execution", type: "datetime-local", editable: true, group: "Execution" },
+  { key: "downtimeHours", label: "Downtime Hours", type: "number", editable: false }
 ];
-const PMH_EDITABLE_FIELDS = PMH_FIELDS.filter(field => field !== "Link_Code");
 
-const FALLBACK_OPTIONS = {
-  "Service Type": ["Preventive", "Corrective", "Predictive", "Inspection", "Overhaul", "Calibration"],
-  "Status": ["Open", "In Progress", "Done", "Cancelled"]
+const PMH_DETAIL_FIELDS = {
+  base: [
+    { key: "accuracy", label: "Accuracy", type: "number", editable: false, suffix: "%" },
+    { key: "variantRh", label: "Variant RH", type: "number", editable: false }
+  ],
+  overdue: [
+    { key: "overdueStatus", label: "Status", type: "text", editable: false },
+    { key: "contract", label: "Contract (C)", type: "number", editable: true },
+    { key: "parts", label: "Parts (Pr)", type: "number", editable: true },
+    { key: "permit", label: "Permit (P)", type: "number", editable: true },
+    { key: "operation", label: "Operation (Op)", type: "number", editable: true },
+    { key: "manPower", label: "Man Power (M)", type: "number", editable: true }
+  ],
+  premature: [
+    { key: "prematureStatus", label: "Status", type: "text", editable: false },
+    { key: "prematureOperation", label: "Operation (Op)", type: "number", editable: true },
+    { key: "prematureManPower", label: "Man Power (M)", type: "number", editable: true },
+    { key: "prematureParts", label: "Parts (P)", type: "number", editable: true }
+  ],
+  progress: [
+    { key: "progressActivity", label: "Progress Activity Remarks", type: "select", editable: true, optionKey: "progressActivities" }
+  ]
 };
 
 let allRecords = [];
 let filteredRecords = [];
-let dropdownLists = {};
-let fixedAssetCatalog = [];
+let draftRecord = null;
+let dataSourceLabel = "Server";
 let selectedRowIndex = null;
 let currentView = "all";
-let dataSourceLabel = "Server";
-let showAllRowsOverride = false;
-let filterDebounceTimer = null;
-let isInlineEditing = false;
+let currentSheet = "Input";
+let sheetReadOnly = false;
+let apiReady = false;
+let dropdownOptions = { locations: [], intervals: [], progressActivities: [] };
+let fixedAssetRecords = [];
+let assetCatalogPromise = null;
+let pmhLoadError = "";
 
 function getGasUrl() {
   return (localStorage.getItem(STORAGE_KEY_API) || DEFAULT_GAS_URL).trim();
@@ -73,7 +95,7 @@ async function callGasApi(payload) {
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(payload)
     });
-  } catch (_) {
+  } catch (error) {
     throw new Error("Gagal terhubung ke GAS PM Histories. Periksa deployment Web App dan akses Anyone.");
   }
 
@@ -81,7 +103,7 @@ async function callGasApi(payload) {
   let data;
   try {
     data = JSON.parse(text);
-  } catch (_) {
+  } catch (error) {
     throw new Error("Respons GAS PM Histories bukan JSON valid.");
   }
   if (!response.ok) throw new Error(`Permintaan GAS gagal (${response.status}).`);
@@ -114,7 +136,7 @@ function showToast(message, type = "success", title = "") {
 
 function showSaveLoading(title) {
   Swal.fire({
-    title: title,
+    title,
     html: 'Memproses...<div class="swal2-loader"></div>',
     allowOutsideClick: false,
     allowEscapeKey: false,
@@ -123,254 +145,214 @@ function showSaveLoading(title) {
   });
 }
 
-function formatDate(value) {
-  if (!value) return "-";
-  const date = String(value).slice(0, 10);
-  const parts = date.split("-");
-  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : String(value);
+function escapeHtml(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/'/g, "&#39;");
 }
 
-function formatCurrency(value) {
-  if (!value && value !== 0) return "-";
-  return Number(value).toLocaleString("id-ID");
+function normalizeStatus(value) {
+  return String(value || "").toLowerCase().replace(/[\s_-]+/g, "");
 }
 
-function getRecordValue(record, field) {
-  return record && record.fields ? record.fields[field] : "";
+function getVisibleRecords() {
+  return filteredRecords;
 }
 
-function getRecordRowIndex(record, index) {
-  return record && record.rowIndex ? record.rowIndex : index + 2;
+function currentSheetIsReadOnly() {
+  return !apiReady || sheetReadOnly || currentSheet !== "Input";
 }
 
-function normalizeDateInput(value) {
-  if (!value) return "";
-  const text = String(value);
-  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
-  if (/^\d{2}\/\d{2}\/\d{4}/.test(text)) {
-    const parts = text.split("/");
-    return `${parts[2]}-${parts[1]}-${parts[0]}`;
-  }
-  const parsed = new Date(text);
-  if (Number.isNaN(parsed.getTime())) return "";
-  const offset = parsed.getTimezoneOffset() * 60000;
-  return new Date(parsed.getTime() - offset).toISOString().slice(0, 10);
-}
-
-async function loadData(forceRefresh = false) {
-  if (forceRefresh) showToast("Memuat data PM Histories...", "info");
-  try {
-    const hasCache = await restoreLocalSnapshot();
-    if (hasCache && !forceRefresh) {
-      dataSourceLabel = "Cache browser";
-      applyFilters();
-      return;
-    }
-    const response = await callGasApi({ action: "getData", forceRefresh: Boolean(forceRefresh) });
-    if (!Array.isArray(response.records)) throw new Error("Respons server tidak valid.");
-    allRecords = response.records;
-    dropdownLists = response.dropdowns || {};
-    dataSourceLabel = "Server";
-    saveLocalSnapshot();
-    await loadFixedAssetCatalog(forceRefresh);
-    applyFilters();
-    if (!forceRefresh) showToast("Data PM Histories berhasil dimuat.", "success");
-  } catch (error) {
-    console.error("Load PMH error:", error);
-    if (!restoreLocalSnapshot()) {
-      showToast(`Gagal memuat data: ${error.message}`, "error");
-    } else {
-      showToast(`Cache ditampilkan, tetapi sinkronisasi gagal: ${error.message}`, "error", "Sinkronisasi Gagal");
-    }
+function validatePmhResponse(response, sheetName) {
+  const expectedKeys = getExpectedFieldKeys();
+  const columnKeys = Array.isArray(response.columns) ? response.columns.map(field => field.key) : [];
+  const options = response.options || {};
+  const validOptions = ["locations", "intervals", "progressActivities"].every(key =>
+    Array.isArray(options[key])
+  );
+  const validRecords = Array.isArray(response.records) && response.records.every(record =>
+    record && record.fields && hasExpectedFields(record.fields, expectedKeys)
+  );
+  if (response.sheet !== sheetName || !expectedKeys.every(key => columnKeys.includes(key)) ||
+      !validOptions || !validRecords) {
+    throw new Error("Skema GAS PM Histories belum sesuai. Deploy versi terbaru GAS/pmhistories.gs lalu muat ulang.");
   }
 }
 
-async function restoreLocalSnapshot() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_SNAPSHOT);
-    if (!raw) return false;
-    const snapshot = JSON.parse(raw);
-    if (!snapshot || !Array.isArray(snapshot.records) ||
-        !snapshot.dropdowns || typeof snapshot.dropdowns !== "object") return false;
-    allRecords = snapshot.records;
-    dropdownLists = snapshot.dropdowns;
-    dataSourceLabel = "Cache browser";
-    return true;
-  } catch (error) {
-    console.warn("Cache PMH tidak dapat dibaca.", error);
-    return false;
-  }
+function getExpectedFieldKeys() {
+  const expectedKeys = [
+    ...PMH_MAIN_FIELDS.map(field => field.key),
+    ...PMH_DETAIL_FIELDS.base,
+    ...PMH_DETAIL_FIELDS.overdue,
+    ...PMH_DETAIL_FIELDS.premature,
+    ...PMH_DETAIL_FIELDS.progress
+  ].map(field => typeof field === "string" ? field : field.key);
+  return expectedKeys;
 }
 
-function saveLocalSnapshot() {
-  try {
-    localStorage.setItem(STORAGE_KEY_SNAPSHOT, JSON.stringify({
-      savedAt: Date.now(),
-      records: allRecords,
-      dropdowns: dropdownLists
-    }));
-  } catch (error) {
-    console.warn("Cache PMH tidak dapat disimpan.", error);
-  }
+function hasExpectedFields(fields, expectedKeys) {
+  return expectedKeys.every(key => Object.prototype.hasOwnProperty.call(fields, key));
 }
 
-async function loadFixedAssetCatalog(forceRefresh = false) {
-  const snapshot = await MTCFixedAssetCatalogCache.loadCatalog({
-    forceRefresh,
-    fallbackRecords: fixedAssetCatalog,
-    fallbackUpdatedAt: legacyFixedAssetCatalogTimestamp
-  });
-  fixedAssetCatalog = snapshot.records || [];
-  if (!snapshot.stale) return;
-  showToast("Katalog Fixed Asset diperbarui.", "info");
+function loadAssetCatalog() {
+  if (assetCatalogPromise) return assetCatalogPromise;
+  if (!window.MTCFixedAssetCatalogCache) {
+    return Promise.reject(new Error("Katalog Fixed Asset belum tersedia."));
+  }
+  assetCatalogPromise = window.MTCFixedAssetCatalogCache.loadCatalog()
+    .then(snapshot => {
+      fixedAssetRecords = Array.isArray(snapshot.records) ? snapshot.records : [];
+      if (snapshot.error) {
+        showToast(`Katalog aset lokal ditampilkan; sinkronisasi gagal: ${snapshot.error}`, "error");
+      }
+      renderGrid();
+      return fixedAssetRecords;
+    })
+    .catch(error => {
+      assetCatalogPromise = null;
+      fixedAssetRecords = [];
+      showToast(`Gagal memuat katalog Fixed Asset: ${error.message}`, "error");
+      renderGrid();
+      throw error;
+    });
+  return assetCatalogPromise;
+}
+
+function sheetSnapshotKey(sheetName) {
+  return `${STORAGE_KEY_SNAPSHOT}:${sheetName}`;
 }
 
 function applyFilters() {
-  const serviceType = document.getElementById("filterServiceType").value;
+  populateFilterOptions();
+  const activity = document.getElementById("filterActivity").value;
   const status = document.getElementById("filterStatus").value;
   const search = document.getElementById("filterSearch").value.trim().toLowerCase();
 
   filteredRecords = allRecords.filter(record => {
     const fields = record.fields || {};
-    if (serviceType !== "ALL" && String(fields["Service Type"] || "") !== serviceType) return false;
-    if (status !== "ALL" && String(fields["Status"] || "") !== status) return false;
+    if (activity !== "ALL" && String(fields.description || "") !== activity) return false;
+    if (status !== "ALL" && String(fields.status || "") !== status) return false;
     if (search) {
-      const haystack = [
-        fields["Equipment No"], fields["Equipment Name"], fields["Service Description"],
-        fields["Service Type"], fields["Mechanic"], fields["Remarks"]
+      const searchable = [
+        fields.equipmentName, fields.equipmentNo, fields.type,
+        fields.description, fields.location, fields.interval
       ].join(" ").toLowerCase();
-      if (!haystack.includes(search)) return false;
+      if (!searchable.includes(search)) return false;
     }
     return true;
   });
 
   renderList();
-  renderTable();
+  renderGrid();
   updateKpi();
 }
 
-function updateKpi() {
-  const total = filteredRecords.length;
-  const open = filteredRecords.filter(r => String(r.fields?.Status || "").toLowerCase() === "open").length;
-  const done = filteredRecords.filter(r => String(r.fields?.Status || "").toLowerCase() === "done").length;
-  const totalCost = filteredRecords.reduce((sum, r) => sum + Number(r.fields?.Cost || 0), 0);
-  const corrective = filteredRecords.filter(r => String(r.fields?.["Service Type"] || "").toLowerCase() === "corrective").length;
-
-  document.getElementById("kpiTotal").textContent = total.toLocaleString("id-ID");
-  document.getElementById("kpiOpen").textContent = open.toLocaleString("id-ID");
-  document.getElementById("kpiDone").textContent = done.toLocaleString("id-ID");
-  document.getElementById("kpiTotalCost").textContent = formatCurrency(totalCost);
-  document.getElementById("kpiUrgent").textContent = corrective.toLocaleString("id-ID");
-  document.getElementById("pmhListCount").textContent = total.toLocaleString("id-ID");
-  document.getElementById("pmhSummaryMeta").textContent = `• ${total} records ${dataSourceLabel !== "Server" ? `(${dataSourceLabel})` : ""}`;
-}
-
 function populateFilterOptions() {
-  fillSelectOptions("filterServiceType", dropdownLists["Service Type"] || FALLBACK_OPTIONS["Service Type"], "Semua Service Type");
-  fillSelectOptions("filterStatus", dropdownLists["Status"] || FALLBACK_OPTIONS["Status"], "Semua Status");
+  const activitySelect = document.getElementById("filterActivity");
+  const statusSelect = document.getElementById("filterStatus");
+  const activityValue = activitySelect.value;
+  const statusValue = statusSelect.value;
+  const activities = Array.from(new Set(allRecords.map(record =>
+    String(record.fields && record.fields.description || "").trim()
+  ).filter(Boolean))).sort((a, b) => a.localeCompare(b, "id"));
+  const statuses = Array.from(new Set(allRecords.map(record =>
+    String(record.fields && record.fields.status || "").trim()
+  ).filter(Boolean))).sort((a, b) => a.localeCompare(b, "id"));
+  activitySelect.innerHTML = `<option value="ALL">Semua Description</option>${activities.map(value =>
+    `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`
+  ).join("")}`;
+  statusSelect.innerHTML = `<option value="ALL">Semua Status</option>${statuses.map(value =>
+    `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`
+  ).join("")}`;
+  activitySelect.value = activities.includes(activityValue) ? activityValue : "ALL";
+  statusSelect.value = statuses.includes(statusValue) ? statusValue : "ALL";
 }
 
-function fillSelectOptions(selectId, options, placeholder) {
-  const select = document.getElementById(selectId);
-  if (!select) return;
-  const currentValue = select.value;
-  select.innerHTML = `<option value="ALL">${placeholder}</option>` + options.map(opt => `<option value="${escapeHtml(opt)}">${escapeHtml(opt)}</option>`).join("");
-  if (options.includes(currentValue)) select.value = currentValue;
+function updateKpi() {
+  const records = filteredRecords;
+  const statusCount = status => records.filter(record =>
+    normalizeStatus(record.fields && record.fields.status) === normalizeStatus(status)
+  ).length;
+  const totalDowntime = records.reduce((sum, record) =>
+    sum + (Number(record.fields && record.fields.downtimeHours) || 0), 0
+  );
+  document.getElementById("kpiTotal").textContent = records.length.toLocaleString("id-ID");
+  document.getElementById("kpiOpen").textContent = statusCount("Accurate").toLocaleString("id-ID");
+  document.getElementById("kpiDone").textContent = statusCount("Over due").toLocaleString("id-ID");
+  document.getElementById("kpiTotalCost").textContent = totalDowntime.toLocaleString("id-ID");
+  document.getElementById("kpiUrgent").textContent = statusCount("Premature").toLocaleString("id-ID");
 }
 
 function renderList() {
   const container = document.getElementById("pmhListContainer");
-  const limit = showAllRowsOverride ? filteredRecords.length : INITIAL_RENDER_ROW_LIMIT;
-  const recordsToShow = filteredRecords.slice(0, limit);
-  const hasMore = filteredRecords.length > limit;
-
-  container.innerHTML = recordsToShow.map((record, index) => {
+  container.innerHTML = filteredRecords.map(record => {
     const fields = record.fields || {};
-    const date = formatDate(fields["Date"]);
-    const equipment = `${fields["Equipment No"] || "-"} - ${fields["Equipment Name"] || "-"}`;
-    const serviceType = fields["Service Type"] || "-";
-    const status = fields["Status"] || "-";
-    const statusClass = statusChecklistClass(status);
-    const rowIndex = getRecordRowIndex(record, index);
-    const isSelected = selectedRowIndex === String(rowIndex);
-
-    return `
-      <button type="button" class="mr-list-item ${isSelected ? "active" : ""}" data-row-index="${rowIndex}" onclick="selectRow('${rowIndex}')">
-        <div class="mr-list-main">
-          <div class="mr-list-code">${escapeHtml(fields["Link_Code"] || `Row ${rowIndex}`)}</div>
-          <div class="mr-list-desc">${escapeHtml(fields["Service Description"] || "No description")}</div>
-        </div>
-        <div class="mr-list-meta">
-          <span>${escapeHtml(date)}</span>
-          <span>${escapeHtml(equipment)}</span>
-          <span class="pill-badge ${statusClass}">${escapeHtml(status)}</span>
-          <span>${escapeHtml(serviceType)}</span>
-        </div>
-      </button>
-    `;
+    const rowIndex = Number(record.rowIndex);
+    const selected = String(selectedRowIndex) === String(rowIndex) ? " active" : "";
+    return `<button type="button" class="mr-list-item${selected}" data-row-index="${rowIndex}" onclick="selectRow(${rowIndex})">
+      <div class="mr-list-main">
+        <span class="mr-list-code">${escapeHtml(fields.equipmentName || fields.equipmentNo || `Row ${rowIndex}`)}</span>
+        <span class="pill-badge ${statusBadgeClass(fields.status)}">${escapeHtml(fields.status || "-")}</span>
+      </div>
+      <div class="mr-list-desc">${escapeHtml(fields.description || fields.type || "No description")}</div>
+      <div class="mr-list-meta"><span>${escapeHtml(fields.equipmentNo || "-")}</span><span>${escapeHtml(fields.location || "-")}</span></div>
+    </button>`;
   }).join("") || `<div class="empty-box">Tidak ada data PM Histories.</div>`;
-
-  document.getElementById("btnShowAllRows").style.display = hasMore ? "block" : "none";
+  document.getElementById("pmhListCount").textContent = filteredRecords.length.toLocaleString("id-ID");
 }
 
-function showAllRows() {
-  showAllRowsOverride = true;
-  renderList();
+function statusBadgeClass(value) {
+  const status = normalizeStatus(value);
+  if (status === "accurate") return "pill-done";
+  if (status === "overdue") return "pill-urgent";
+  if (status === "premature") return "pill-pending";
+  return "pill-info";
+}
+
+function renderSheetTabs(sheets) {
+  const names = Array.isArray(sheets) ? sheets.filter(name => PMH_SHEETS.includes(name)) : PMH_SHEETS;
+  document.getElementById("pmhSheetTabs").innerHTML = names.map(name =>
+    `<button type="button" class="pmh-sheet-tab${name === currentSheet ? " active" : ""}" role="tab"
+      aria-selected="${name === currentSheet}" onclick="switchSheet('${name}')">${name}</button>`
+  ).join("");
+}
+
+function updateSheetControls() {
+  const readOnly = currentSheetIsReadOnly();
+  document.getElementById("btnAddPmh").hidden = !apiReady || currentSheet !== "Input";
+  document.getElementById("pmhSheetMode").textContent = readOnly
+    ? `${currentSheet} • tampilan baca-saja`
+    : "Input • dapat diedit";
+}
+
+async function switchSheet(sheetName) {
+  if (!PMH_SHEETS.includes(sheetName) || sheetName === currentSheet) return;
+  if (draftRecord) {
+    showToast("Simpan atau batalkan baris baru sebelum berpindah tab.", "info");
+    return;
+  }
+  currentSheet = sheetName;
+  selectedRowIndex = null;
+  apiReady = false;
+  sheetReadOnly = sheetName !== "Input";
+  renderSheetTabs(PMH_SHEETS);
+  updateSheetControls();
+  await loadData(false);
+  if (filteredRecords.length) selectRow(Number(filteredRecords[0].rowIndex));
 }
 
 function selectRow(rowIndex) {
-  selectedRowIndex = String(rowIndex);
-  document.querySelectorAll("#pmhListContainer .mr-list-item").forEach(el => {
-    el.classList.toggle("active", el.dataset.rowIndex === rowIndex);
+  selectedRowIndex = Number(rowIndex);
+  document.querySelectorAll(".mr-list-item").forEach(item => {
+    item.classList.toggle("active", Number(item.dataset.rowIndex) === selectedRowIndex);
+  });
+  document.querySelectorAll("#pmhTableBody tr[data-record-row]").forEach(row => {
+    row.classList.toggle("selected", Number(row.dataset.recordRow) === selectedRowIndex);
   });
   if (currentView === "detail") renderDetail();
-}
-
-function renderTable() {
-  const tbody = document.getElementById("pmhTableBody");
-  const limit = showAllRowsOverride ? filteredRecords.length : INITIAL_RENDER_ROW_LIMIT;
-  const recordsToShow = filteredRecords.slice(0, limit);
-
-  tbody.innerHTML = recordsToShow.map((record, index) => {
-    const fields = record.fields || {};
-    const date = formatDate(fields["Date"]);
-    const equipmentNo = fields["Equipment No"] || "-";
-    const equipmentName = fields["Equipment Name"] || "-";
-    const type = fields["Type"] || "-";
-    const hm = fields["HM"] || "-";
-    const serviceDesc = fields["Service Description"] || "-";
-    const serviceType = fields["Service Type"] || "-";
-    const mechanic = fields["Mechanic"] || "-";
-    const cost = formatCurrency(fields["Cost"]);
-    const status = fields["Status"] || "-";
-    const statusClass = statusChecklistClass(status);
-    const remarks = fields["Remarks"] || "-";
-    const rowIndex = getRecordRowIndex(record, index);
-
-    return `
-      <tr class="${selectedRowIndex === String(rowIndex) ? "selected" : ""}" onclick="selectRow('${rowIndex}')">
-        <td class="text-center">${index + 1}</td>
-        <td>${escapeHtml(date)}</td>
-        <td>${escapeHtml(equipmentNo)}</td>
-        <td>${escapeHtml(equipmentName)}</td>
-        <td>${escapeHtml(type)}</td>
-        <td class="text-center">${escapeHtml(hm)}</td>
-        <td class="wrap-cell">${escapeHtml(serviceDesc)}</td>
-        <td>${escapeHtml(serviceType)}</td>
-        <td>${escapeHtml(mechanic)}</td>
-        <td class="text-end">${escapeHtml(cost)}</td>
-        <td class="text-center"><span class="pill-badge ${statusClass}">${escapeHtml(status)}</span></td>
-        <td class="wrap-cell">${escapeHtml(remarks)}</td>
-      </tr>
-    `;
-  }).join("") || `<tr><td colspan="12" class="empty-box">Tidak ada data.</td></tr>`;
-}
-
-function statusChecklistClass(status) {
-  const s = String(status || "").toLowerCase();
-  if (s === "done") return "backlog-check-finish";
-  if (s === "in progress") return "backlog-check-scheduled";
-  return "backlog-check-open";
 }
 
 function switchView(view) {
@@ -384,350 +366,463 @@ function switchView(view) {
 
 function renderDetail() {
   const container = document.getElementById("pmhDetailBody");
-  if (!selectedRowIndex) {
-    container.innerHTML = `<div class="empty-box">Pilih PM History di panel kiri untuk melihat detail.</div>`;
-    return;
-  }
-  const record = allRecords.find((item, index) => String(getRecordRowIndex(item, index)) === String(selectedRowIndex));
+  const record = allRecords.find(item => Number(item.rowIndex) === Number(selectedRowIndex));
   if (!record) {
-    container.innerHTML = `<div class="empty-box">PM History tidak ditemukan.</div>`;
+    container.innerHTML = `<div class="empty-box">Pilih PM History di panel kiri untuk melihat detail.</div>`;
+    document.getElementById("activePmhInfo").textContent = "Pilih PM History";
     return;
   }
 
   const fields = record.fields || {};
-  const equipment = fields["Equipment Name"] || "(Tanpa Equipment Name)";
-  if (isInlineEditing) {
-    container.innerHTML = renderInlineEdit(record);
-    bindAssetPicker(document.getElementById("pmhInlineForm"));
-    document.getElementById("activePmhInfo").textContent = `Edit PM History: ${equipment}`;
-    return;
-  }
+  const equipment = fields.equipmentName || fields.equipmentNo || "PM History";
+  const status = normalizeStatus(fields.status);
+  const details = PMH_DETAIL_FIELDS.base.slice();
+  if (status === "overdue") details.push(...PMH_DETAIL_FIELDS.overdue);
+  if (status === "premature") details.push(...PMH_DETAIL_FIELDS.premature);
+  details.push(...PMH_DETAIL_FIELDS.progress);
+  document.getElementById("activePmhInfo").textContent = `PM History: ${equipment}`;
 
-  const compactFieldNames = new Set(["HM", "Service Type", "Status", "Cost"]);
-  const detailCards = PMH_EDITABLE_FIELDS.map(field => {
-    const raw = fields[field];
-    const value = field === "Date" ? formatDate(raw) : field === "Cost" ? formatCurrency(raw) : String(raw ?? "");
-    const isWide = ["Service Description", "Remarks"].includes(field);
-    const isNarrative = ["Service Description", "Remarks"].includes(field);
-    const displayValue = field === "Status"
-      ? `${escapeHtml(value || "-")} <i class="bi bi-list-check backlog-status-check ${statusChecklistClass(value)}" aria-label="${escapeHtml(value || "Open")}"></i>`
-      : escapeHtml(isNarrative ? value || "-" : value || "-");
-    return {
-      field,
-      html: `
-        <div class="backlog-detail-field${isWide ? " wide" : ""}">
-          <div class="backlog-detail-label">${escapeHtml(field)}</div>
-          <div class="backlog-detail-value${isNarrative ? " backlog-narrative-value" : ""}">${displayValue}</div>
-        </div>
-      `
-    };
-  });
-  const compactCards = detailCards.filter(item => compactFieldNames.has(item.field)).map(item => item.html).join("");
-  const fieldsHtml = detailCards.filter(item => !compactFieldNames.has(item.field)).map(item => item.html).join("");
-
+  const content = details.map(field => renderDetailField(record, field)).join("");
   container.innerHTML = `
     <div class="doc-summary-box">
       <div>
         <div class="backlog-detail-heading">${escapeHtml(equipment)}</div>
-        <div class="backlog-card-sub">${escapeHtml(fields["Equipment No"] || "-")} · ${escapeHtml(fields["Service Type"] || "-")}</div>
+        <div class="backlog-card-sub">${escapeHtml(fields.equipmentNo || "-")} · ${escapeHtml(fields.description || "-")}</div>
       </div>
-      <div class="backlog-detail-actions no-print">
-        <button type="button" class="btn btn-ghost btn-sm" onclick="startInlineEdit()"><i class="bi bi-pencil"></i> Edit</button>
-        <button type="button" class="btn btn-ghost btn-sm backlog-delete" onclick="confirmDelete('${escapeJs(String(selectedRowIndex))}')"><i class="bi bi-trash3"></i> Hapus</button>
-      </div>
+      ${currentSheetIsReadOnly() ? "" : `<button type="button" class="btn btn-ghost btn-sm backlog-delete" onclick="deleteRecord(${Number(record.rowIndex)})">
+        <i class="bi bi-trash3"></i> Hapus
+      </button>`}
     </div>
-    <div class="backlog-detail-grid backlog-hm-summary-grid">${compactCards}</div>
-    <div class="backlog-detail-grid">${fieldsHtml}</div>
-  `;
-  document.getElementById("activePmhInfo").textContent = `PM History: ${equipment}`;
+    <div class="backlog-detail-grid pmh-detail-grid">${content}</div>`;
 }
 
-function startInlineEdit() {
-  isInlineEditing = true;
-  switchView("detail");
-}
-
-function cancelInlineEdit() {
-  isInlineEditing = false;
-  renderDetail();
-}
-
-function renderInlineEdit(record) {
+function renderDetailField(record, field) {
   const fields = record.fields || {};
-  const formFields = PMH_EDITABLE_FIELDS.map(field => {
-    const raw = fields[field];
-    let value = field === "Date" ? (raw ? String(raw).slice(0, 10) : "") : field === "Cost" ? (raw || "") : String(raw ?? "");
-    return renderPmhFormField(field, value, "backlog-inline");
+  const value = fields[field.key] == null ? "" : fields[field.key];
+  const label = escapeHtml(field.label);
+  if (!field.editable || currentSheetIsReadOnly()) {
+    const display = value === "" ? "-" : `${escapeHtml(value)}${field.suffix || ""}`;
+    return `<div class="backlog-detail-field">
+      <div class="backlog-detail-label">${label}</div>
+      <div class="backlog-detail-value">${display}</div>
+    </div>`;
+  }
+
+  const control = field.type === "select"
+    ? renderDropdown(field, value, `data-row-index="${record.rowIndex}"`, `detail-${record.rowIndex}-${field.key}`)
+    : `<input id="detail-${record.rowIndex}-${field.key}" class="pmh-cell-input" type="${field.type}" step="${field.type === "number" ? "any" : ""}"
+        data-row-index="${record.rowIndex}" data-field="${field.key}" value="${escapeHtml(value)}"
+        aria-label="${label}" />`;
+  return `<div class="backlog-detail-field">
+    <label class="backlog-detail-label" for="detail-${record.rowIndex}-${field.key}">${label}</label>
+    ${control}
+  </div>`;
+}
+
+function renderHeaders() {
+  const head = document.getElementById("pmhTableHead");
+  const firstFields = PMH_MAIN_FIELDS.slice(0, 7);
+  const spanHeaders = firstFields.map(field =>
+    `<th rowspan="2" class="pmh-col-${field.key}">${escapeHtml(field.label)}</th>`
+  ).join("");
+  head.innerHTML = `
+    <tr>
+      <th rowspan="2" class="pmh-row-number-head">#</th>
+      ${spanHeaders}
+      <th colspan="2">Planning</th>
+      <th colspan="2">Actual</th>
+      <th colspan="2">Execution</th>
+      <th rowspan="2" class="pmh-col-downtimeHours">Downtime Hours</th>
+      <th rowspan="2" class="pmh-actions-head">Action</th>
+    </tr>
+    <tr>
+      ${PMH_MAIN_FIELDS.slice(7, 13).map(field =>
+        `<th class="pmh-col-${field.key}">${escapeHtml(field.label)}</th>`
+      ).join("")}
+    </tr>`;
+}
+
+function renderGrid() {
+  const body = document.getElementById("pmhTableBody");
+  const rows = getVisibleRecords().map(record => renderRecordRow(record)).join("");
+  const draftRow = draftRecord ? renderDraftRow() : "";
+  body.innerHTML = rows + draftRow || (!draftRow
+    ? `<tr><td class="pmh-grid-empty" colspan="16">${escapeHtml(pmhLoadError || "Tidak ada data PM Histories.")}</td></tr>`
+    : "");
+  updateSummary();
+}
+
+function renderRecordRow(record) {
+  const fields = record.fields || {};
+  const cells = PMH_MAIN_FIELDS.map(field => renderMainCell(field, fields, record.rowIndex, false)).join("");
+  const readOnly = currentSheetIsReadOnly();
+  const action = readOnly ? "" : `<button type="button" class="pmh-delete-btn" title="Hapus baris" aria-label="Hapus baris"
+      onclick="deleteRecord(${record.rowIndex})"><i class="bi bi-trash3"></i></button>`;
+  return `<tr class="${Number(selectedRowIndex) === Number(record.rowIndex) ? "selected" : ""}"
+      data-record-row="${record.rowIndex}" onclick="selectRow(${Number(record.rowIndex)})">
+    <td class="pmh-row-number">${record.rowIndex}</td>${cells}<td class="pmh-row-actions">${action}</td></tr>`;
+}
+
+function renderDraftRow() {
+  const cells = PMH_MAIN_FIELDS.map(field => renderMainCell(field, draftRecord.fields, "", true)).join("");
+  return `<tr class="pmh-draft-row"><td class="pmh-row-number">*</td>${cells}
+    <td class="pmh-row-actions pmh-draft-actions">
+      <button type="button" class="pmh-save-btn" onclick="saveDraftRow()" title="Simpan baris"><i class="bi bi-check2"></i></button>
+      <button type="button" class="pmh-cancel-btn" onclick="cancelDraftRow()" title="Batalkan"><i class="bi bi-x-lg"></i></button>
+    </td></tr>`;
+}
+
+function renderMainCell(field, fields, rowIndex, isDraft) {
+  const value = fields[field.key] == null ? "" : fields[field.key];
+  const readOnly = currentSheetIsReadOnly() || !field.editable;
+  if (field.type === "asset-name" || field.type === "asset-number") {
+    if (currentSheetIsReadOnly()) {
+      return `<td class="pmh-readonly pmh-col-${field.key}">${escapeHtml(value)}</td>`;
+    }
+    return `<td class="pmh-col-${field.key}">${renderAssetSelector(field, fields, rowIndex, isDraft)}</td>`;
+  }
+  if (field.type === "select") {
+    if (readOnly) return `<td class="pmh-readonly pmh-col-${field.key}">${escapeHtml(value)}</td>`;
+    return `<td class="pmh-col-${field.key}">${renderDropdown(field, value,
+      isDraft ? `data-draft-field="${field.key}"` : `data-row-index="${rowIndex}"`)}</td>`;
+  }
+  if (readOnly) {
+    return `<td class="pmh-readonly pmh-col-${field.key}">${escapeHtml(value)}</td>`;
+  }
+  const dataAttributes = isDraft
+    ? `data-draft-field="${field.key}"`
+    : `data-row-index="${rowIndex}" data-field="${field.key}"`;
+  return `<td class="pmh-col-${field.key}"><input class="pmh-cell-input" type="${field.type}"
+      step="${field.type === "number" ? "any" : ""}" ${dataAttributes}
+      value="${escapeHtml(value)}" aria-label="${escapeHtml(field.label)}" /></td>`;
+}
+
+function renderAssetSelector(field, fields, rowIndex, isDraft) {
+  const currentNo = String(fields.equipmentNo || "");
+  const currentValue = String(fields[field.key] || "");
+  const hasCurrentAsset = fixedAssetRecords.some(asset => String(asset.equipmentNo || "") === currentNo);
+  const legacyOption = currentNo && !hasCurrentAsset
+    ? `<option value="${escapeHtml(currentNo)}" selected>${escapeHtml(currentValue || currentNo)} (tidak ada di katalog)</option>`
+    : "";
+  const selectedNo = currentNo;
+  const options = fixedAssetRecords.map(asset => {
+    const equipmentNo = String(asset.equipmentNo || "");
+    const label = field.key === "equipmentName"
+      ? String(asset.equipmentName || equipmentNo)
+      : `${equipmentNo}${asset.equipmentName ? ` — ${asset.equipmentName}` : ""}`;
+    return `<option value="${escapeHtml(equipmentNo)}"${equipmentNo === selectedNo ? " selected" : ""}>${escapeHtml(label)}</option>`;
   }).join("");
-
-  return `
-    <form id="pmhInlineForm" class="backlog-inline-form" onsubmit="submitInlineEdit(event)">
-      <input type="hidden" name="rowIndex" value="${escapeHtml(String(selectedRowIndex))}" />
-      <div class="doc-summary-box">
-        <div>
-          <div class="backlog-detail-heading">Mode Edit — ${escapeHtml(fields["Equipment Name"] || "PM History")}</div>
-          <div class="backlog-card-sub">Ubah field langsung di tab Detail.</div>
-        </div>
-        <div class="backlog-detail-actions no-print">
-          <button type="button" class="btn btn-ghost btn-sm" onclick="cancelInlineEdit()">Batal</button>
-          <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-check2-circle"></i> Simpan Perubahan</button>
-        </div>
-      </div>
-      <div class="backlog-inline-grid">${formFields}</div>
-    </form>
-  `;
+  const placeholder = `<option value="">${fixedAssetRecords.length ? "-- Pilih aset --" : "Katalog aset tidak tersedia"}</option>`;
+  const dataAttributes = isDraft
+    ? `data-draft-field="${field.key}"`
+    : `data-row-index="${rowIndex}" data-field="${field.key}"`;
+  return `<select class="pmh-cell-input pmh-asset-input" data-asset-selector="${field.key}" ${dataAttributes}
+      aria-label="${escapeHtml(field.label)}" ${fixedAssetRecords.length ? "" : "disabled"}>
+    ${placeholder}${legacyOption}${options}
+  </select>`;
 }
 
-function renderPmhFormField(field, value, prefix) {
-  const id = `${prefix}_${field.replace(/[^a-z0-9]+/gi, "_")}`;
-  const common = `id="${id}" name="${field}" data-field="${escapeHtml(field)}"`;
-
-  if (field === "Date") {
-    return `<div class="form-field"><label>${escapeHtml(field)} <span class="required">*</span></label><input ${common} type="date" value="${escapeHtml(value)}" required /></div>`;
-  }
-  if (field === "Equipment No") {
-    return `<div class="form-field"><label>${escapeHtml(field)} <span class="required">*</span></label><input ${common} type="text" placeholder="Pilih dari Fixed Asset..." autocomplete="off" required /></div>`;
-  }
-  if (field === "Equipment Name") {
-    return `<div class="form-field"><label>${escapeHtml(field)} <span class="required">*</span></label><input ${common} type="text" placeholder="Ketik atau pilih dari Fixed Asset..." autocomplete="off" required /></div>`;
-  }
-  if (field === "Type" || field === "Serial No") {
-    return `<div class="form-field"><label>${escapeHtml(field)}</label><input ${common} type="text" value="${escapeHtml(value)}" readonly /></div>`;
-  }
-  if (field === "HM" || field === "Cost") {
-    return `<div class="form-field"><label>${escapeHtml(field)} ${field === "HM" ? '<span class="required">*</span>' : ''}</label><input ${common} type="number" min="0" step="any" value="${escapeHtml(value)}" ${field === "HM" ? "required" : ""} /></div>`;
-  }
-  if (field === "Service Type" || field === "Status") {
-    const options = dropdownLists[field] || FALLBACK_OPTIONS[field];
-    return `<div class="form-field"><label>${escapeHtml(field)} <span class="required">*</span></label><select ${common} required>${options.map(opt => `<option value="${escapeHtml(opt)}" ${opt === value ? "selected" : ""}>${escapeHtml(opt)}</option>`).join("")}</select></div>`;
-  }
-  if (field === "Service Description" || field === "Remarks") {
-    return `<div class="form-field wide"><label>${escapeHtml(field)}</label><textarea ${common} rows="3">${escapeHtml(value)}</textarea></div>`;
-  }
-  return `<div class="form-field"><label>${escapeHtml(field)}</label><input ${common} type="text" value="${escapeHtml(value)}" /></div>`;
+function renderDropdown(field, value, dataAttributes, id) {
+  const options = dropdownOptions[field.optionKey] || [];
+  const current = String(value == null ? "" : value);
+  const values = options.slice();
+  if (current && !values.includes(current)) values.push(current);
+  const choices = values.map(option =>
+    `<option value="${escapeHtml(option)}"${option === current ? " selected" : ""}>${escapeHtml(option)}</option>`
+  ).join("");
+  return `<select class="pmh-cell-input pmh-option-input" ${id ? `id="${escapeHtml(id)}"` : ""}
+      data-field="${field.key}" ${dataAttributes}
+      aria-label="${escapeHtml(field.label)}">
+    <option value="">-- Pilih --</option>${choices}
+  </select>`;
 }
 
-function bindAssetPicker(form) {
-  if (!form) return;
-  const equipNoInput = form.querySelector("[name='Equipment No']");
-  const equipNameInput = form.querySelector("[name='Equipment Name']");
-  const typeInput = form.querySelector("[name='Type']");
-  const serialInput = form.querySelector("[name='Serial No']");
-
-  form._applyPmhAsset = function(asset) {
-    equipNoInput.value = asset.equipmentNo;
-    equipNameInput.value = asset.equipmentName;
-    typeInput.value = asset.type || "";
-    serialInput.value = asset.serialNo || "";
-    hidePmhAssetPopup();
-  };
-
-  [equipNoInput, equipNameInput].forEach(input => {
-    input.addEventListener("focus", () => showPmhAssetPopup(input));
-    input.addEventListener("input", () => {
-      if (input === equipNoInput) showPmhAssetPopup(input);
-    });
-  });
+function updateSummary() {
+  const count = allRecords.length;
+  document.getElementById("pmhSummaryMeta").textContent =
+    `• ${count.toLocaleString("id-ID")} records${dataSourceLabel !== "Server" ? ` (${dataSourceLabel})` : ""}`;
 }
 
-function showPmhAssetPopup(input) {
-  const popup = document.getElementById("pmhAssetSuggestPopup");
-  if (!popup) return;
-  const query = input.value.trim().toLowerCase();
-  const matches = fixedAssetCatalog.filter(a =>
-    a.equipmentNo.toLowerCase().includes(query) ||
-    a.equipmentName.toLowerCase().includes(query) ||
-    a.type.toLowerCase().includes(query)
-  ).slice(0, 20);
-  popup._matches = matches;
-  popup.innerHTML = matches.map((asset, index) => `
-    <button type="button" class="backlog-asset-option" onmousedown="selectPmhAssetFromPopup(${index});return false">
-      <strong>${escapeHtml(asset.equipmentNo)}</strong>
-      <span>${escapeHtml(asset.equipmentName || "-")}</span>
-      <small>${escapeHtml([asset.type, asset.serialNo].filter(Boolean).join(" • ") || "-")}</small>
-    </button>
-  `).join("");
-  const rect = input.getBoundingClientRect();
-  popup.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 360))}px`;
-  popup.style.top = `${Math.min(rect.bottom + 3, window.innerHeight - 260)}px`;
-  popup.style.display = "block";
-  activePmhAssetInput = input;
-}
-
-function selectPmhAssetFromPopup(index) {
-  const popup = document.getElementById("pmhAssetSuggestPopup");
-  const input = activePmhAssetInput;
-  const asset = popup && popup._matches ? popup._matches[index] : null;
-  const form = input && input.closest("form");
-  if (!asset || !form || typeof form._applyPmhAsset !== "function") return;
-  form._applyPmhAsset(asset);
-  hidePmhAssetPopup();
-}
-
-function hidePmhAssetPopup() {
-  const popup = document.getElementById("pmhAssetSuggestPopup");
-  if (popup) popup.style.display = "none";
-  activePmhAssetInput = null;
-}
-
-let activePmhAssetInput = null;
-
-async function submitPmh(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const rowIndex = form.elements.namedItem("rowIndex").value;
+function addDraftRow() {
+  if (currentSheet !== "Input") {
+    showToast("Penambahan baris hanya tersedia pada tab Input.", "info");
+    return;
+  }
+  if (draftRecord) {
+    showToast("Simpan atau batalkan baris baru yang sedang diedit terlebih dahulu.", "info");
+    return;
+  }
+  if (currentView !== "all") switchView("all");
   const fields = {};
-  PMH_EDITABLE_FIELDS.forEach(field => {
-    const input = form.elements.namedItem(field);
-    fields[field] = input ? input.value.trim() : "";
-  });
-
-  const selectedAsset = fixedAssetCatalog.find(asset =>
-    asset.equipmentNo === fields["Equipment No"] &&
-    asset.equipmentName === fields["Equipment Name"] &&
-    asset.type === fields["Type"]
-  );
-  if (!selectedAsset) {
-    return showToast("Pilih Equipment dari daftar Fixed Asset sebelum menyimpan.", "error", "Fixed Asset Wajib Dipilih");
-  }
-  fields["Equipment No"] = selectedAsset.equipmentNo;
-  fields["Equipment Name"] = selectedAsset.equipmentName;
-  fields["Type"] = selectedAsset.type;
-  fields["Serial No"] = selectedAsset.serialNo || "";
-
-  for (const field of ["HM", "Cost"]) {
-    if (fields[field] !== "" && (!Number.isFinite(Number(fields[field])) || Number(fields[field]) < 0)) {
-      return showToast(`${field} harus berupa angka nol atau lebih.`, "error", "Nilai Tidak Valid");
-    }
-  }
-
-  const dateVal = fields["Date"];
-  if (!dateVal) return showToast("Date wajib diisi.", "error");
-
-  showSaveLoading(rowIndex ? "Memperbarui PM History" : "Menyimpan PM History");
-  try {
-    const payload = { action: rowIndex ? "updateRecord" : "createRecord" };
-    if (rowIndex) payload.rowIndex = Number(rowIndex);
-    else payload.linkCode = "PMH-" + Math.random().toString(36).substr(2, 9);
-    payload.record = { fields };
-    const response = await callGasApi(payload);
-    if (!Array.isArray(response.records)) throw new Error("Respons server tidak valid.");
-    allRecords = response.records;
-    dropdownLists = response.dropdowns || {};
-    saveLocalSnapshot();
-    selectedRowIndex = null;
-    isInlineEditing = false;
-    closePmhModal();
-    applyFilters();
-    Swal.close();
-    showToast(rowIndex ? "PM History berhasil diperbarui." : "PM History berhasil ditambahkan.", "success");
-  } catch (error) {
-    Swal.fire({ icon: "error", title: rowIndex ? "Gagal Update" : "Gagal Tambah", text: error.message });
-  }
+  PMH_MAIN_FIELDS.forEach(field => { fields[field.key] = ""; });
+  draftRecord = { fields };
+  renderGrid();
+  const scroll = document.querySelector(".pmh-grid-scroll");
+  if (scroll) scroll.scrollTop = scroll.scrollHeight;
+  const firstInput = document.querySelector("[data-draft-field='equipmentName']");
+  if (firstInput) firstInput.focus();
 }
 
-async function submitInlineEdit(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const rowIndex = form.elements.namedItem("rowIndex").value;
+function cancelDraftRow() {
+  draftRecord = null;
+  renderGrid();
+}
+
+async function saveDraftRow() {
+  if (!draftRecord || !apiReady || currentSheet !== "Input") return;
+  if (!draftRecord.fields.equipmentName || !draftRecord.fields.equipmentNo) {
+    showToast("Pilih Equipment Name dan Equipment No dari Fixed Asset.", "error", "Data Belum Lengkap");
+    return;
+  }
   const fields = {};
-  PMH_EDITABLE_FIELDS.forEach(field => {
-    const input = form.elements.namedItem(field);
-    fields[field] = input ? input.value.trim() : "";
+  PMH_MAIN_FIELDS.filter(field => field.editable || field.assetBound).forEach(field => {
+    fields[field.key] = draftRecord.fields[field.key] == null ? "" : draftRecord.fields[field.key];
   });
 
-  if (!fields["Date"]) return showToast("Date wajib diisi.", "error");
-  if (!fields["Equipment No"] || !fields["Equipment Name"]) {
-    return showToast("Equipment No & Name wajib diisi.", "error");
-  }
-  for (const field of ["HM", "Cost"]) {
-    if (fields[field] !== "" && (!Number.isFinite(Number(fields[field])) || Number(fields[field]) < 0)) {
-      return showToast(`${field} harus berupa angka nol atau lebih.`, "error", "Nilai Tidak Valid");
-    }
-  }
-
-  showSaveLoading("Memperbarui PM History");
+  showSaveLoading("Menambahkan PM History");
   try {
     const response = await callGasApi({
-      action: "updateRecord",
-      rowIndex: Number(rowIndex),
+      action: "createRecord",
+      sheet: currentSheet,
       record: { fields }
     });
+    validatePmhResponse(response, currentSheet);
     if (!Array.isArray(response.records)) throw new Error("Respons server tidak valid.");
     allRecords = response.records;
-    dropdownLists = response.dropdowns || {};
-    saveLocalSnapshot();
-    isInlineEditing = false;
-    applyFilters();
+    sheetReadOnly = Boolean(response.readOnly);
+    dropdownOptions = response.options || dropdownOptions;
+    draftRecord = null;
+    selectedRowIndex = null;
+    dataSourceLabel = "Server";
+    saveLocalSnapshot(currentSheet);
     Swal.close();
-    showToast("PM History berhasil diperbarui.", "success");
+    applyFilters();
+    showToast("Baris PM History berhasil ditambahkan.", "success");
   } catch (error) {
-    Swal.fire({ icon: "error", title: "Gagal Update", text: error.message });
+    Swal.fire({ icon: "error", title: "Gagal Tambah", text: error.message });
   }
 }
 
-async function confirmDelete(rowIndex) {
-  const record = allRecords.find((item, index) => String(getRecordRowIndex(item, index)) === String(rowIndex));
-  if (!record) return;
-  const fields = record.fields || {};
+function handleGridChange(event) {
+  const input = event.target;
+  if (!input.matches(".pmh-cell-input")) return;
+  if (input.dataset.assetSelector) {
+    handleAssetSelection(input);
+  } else if (input.tagName === "SELECT") {
+    input.blur();
+  }
+}
 
-  Swal.fire({
+async function handleAssetSelection(input) {
+  if (!apiReady || currentSheet !== "Input") return;
+  const asset = fixedAssetRecords.find(item => String(item.equipmentNo || "") === input.value);
+  if (!asset) return;
+  const assetFields = {
+    equipmentName: String(asset.equipmentName || ""),
+    equipmentNo: String(asset.equipmentNo || ""),
+    type: String(asset.type || ""),
+    manufacturer: String(asset.manufacturer || "")
+  };
+  const draftField = input.dataset.draftField;
+  if (draftField && draftRecord) {
+    Object.assign(draftRecord.fields, assetFields);
+    renderGrid();
+    return;
+  }
+
+  const rowIndex = Number(input.dataset.rowIndex);
+  const record = allRecords.find(item => Number(item.rowIndex) === rowIndex);
+  if (!record) return;
+  if (Object.keys(assetFields).every(key => String(record.fields[key] || "") === assetFields[key])) return;
+
+  input.disabled = true;
+  try {
+    const response = await callGasApi({
+      action: "updateAsset",
+      sheet: currentSheet,
+      rowIndex,
+      fields: assetFields
+    });
+    validatePmhResponse(response, currentSheet);
+    if (!Array.isArray(response.records)) throw new Error("Respons server tidak valid.");
+    allRecords = response.records;
+    dropdownOptions = response.options || dropdownOptions;
+    dataSourceLabel = "Server";
+    saveLocalSnapshot(currentSheet);
+    applyFilters();
+  } catch (error) {
+    showToast(`Gagal memperbarui data Fixed Asset: ${error.message}`, "error");
+    renderGrid();
+  }
+}
+
+function handleGridBlur(event) {
+  const input = event.target;
+  if (!input.matches(".pmh-cell-input") || input.dataset.assetSelector) return;
+  const draftField = input.dataset.draftField;
+  if (draftField && draftRecord) {
+    draftRecord.fields[draftField] = input.value;
+    return;
+  }
+
+  const rowIndex = Number(input.dataset.rowIndex);
+  const fieldKey = input.dataset.field;
+  const field = PMH_MAIN_FIELDS.find(item => item.key === fieldKey && item.editable) ||
+    PMH_DETAIL_FIELDS.progress.find(item => item.key === fieldKey && item.editable) ||
+    PMH_DETAIL_FIELDS.overdue.find(item => item.key === fieldKey && item.editable) ||
+    PMH_DETAIL_FIELDS.premature.find(item => item.key === fieldKey && item.editable);
+  if (!field || currentSheetIsReadOnly()) return;
+  saveCellValue(input, rowIndex, fieldKey);
+}
+
+async function saveCellValue(input, rowIndex, fieldKey) {
+  if (!apiReady || currentSheet !== "Input") return;
+  const record = allRecords.find(item => Number(item.rowIndex) === rowIndex);
+  if (!record) return;
+  const previousValue = String(record.fields[fieldKey] == null ? "" : record.fields[fieldKey]);
+  const newValue = input.value;
+  if (previousValue === newValue) return;
+
+  input.disabled = true;
+  try {
+    const response = await callGasApi({
+      action: "updateCell",
+      sheet: currentSheet,
+      rowIndex,
+      field: fieldKey,
+      value: newValue
+    });
+    validatePmhResponse(response, currentSheet);
+    if (!Array.isArray(response.records)) throw new Error("Respons server tidak valid.");
+    allRecords = response.records;
+    dropdownOptions = response.options || dropdownOptions;
+    dataSourceLabel = "Server";
+    saveLocalSnapshot(currentSheet);
+    applyFilters();
+  } catch (error) {
+    input.value = previousValue;
+    input.disabled = false;
+    showToast(`Gagal menyimpan ${fieldKey}: ${error.message}`, "error");
+  }
+}
+
+async function deleteRecord(rowIndex) {
+  if (!apiReady || currentSheet !== "Input") return;
+  const record = allRecords.find(item => Number(item.rowIndex) === Number(rowIndex));
+  if (!record) return;
+  const equipment = record.fields && (record.fields.equipmentName || record.fields.equipmentNo) || `baris ${rowIndex}`;
+  const result = await Swal.fire({
     icon: "warning",
     title: "Hapus PM History?",
-    html: `Yakin hapus <strong>${escapeHtml(fields["Link_Code"] || `Row ${rowIndex}`)}</strong>?<br>
-      <small>${escapeHtml(fields["Equipment Name"] || "")} - ${escapeHtml(fields["Service Description"] || "")}</small>`,
+    text: `Data ${equipment} akan dihapus dari template Input.`,
     showCancelButton: true,
     confirmButtonText: "Ya, Hapus",
     cancelButtonText: "Batal",
     reverseButtons: true
-  }).then(async result => {
-    if (!result.isConfirmed) return;
-    showSaveLoading("Menghapus PM History");
-    try {
-      const response = await callGasApi({ action: "deleteRecord", rowIndex });
-      if (!Array.isArray(response.records)) throw new Error("Respons hapus tidak valid.");
-      allRecords = response.records;
-      saveLocalSnapshot();
-      selectedRowIndex = null;
-      Swal.close();
-      applyFilters();
-      switchView("all");
-      showToast("PM History berhasil dihapus.", "success");
-    } catch (error) {
-      Swal.fire({ icon: "error", title: "Gagal Hapus", text: error.message });
-    }
   });
+  if (!result.isConfirmed) return;
+
+  showSaveLoading("Menghapus PM History");
+  try {
+    const response = await callGasApi({ action: "deleteRecord", sheet: currentSheet, rowIndex });
+    validatePmhResponse(response, currentSheet);
+    if (!Array.isArray(response.records)) throw new Error("Respons hapus tidak valid.");
+    allRecords = response.records;
+    dataSourceLabel = "Server";
+    saveLocalSnapshot(currentSheet);
+    Swal.close();
+    applyFilters();
+    showToast("Baris PM History berhasil dihapus.", "success");
+  } catch (error) {
+    Swal.fire({ icon: "error", title: "Gagal Hapus", text: error.message });
+  }
 }
 
 function exportToExcel() {
-  if (!filteredRecords.length) return showToast("Tidak ada data untuk diexport.", "info");
+  if (!allRecords.length) return showToast("Tidak ada data untuk diexport.", "info");
   if (!window.XLSX) return showToast("Library export Excel belum termuat.", "error");
   const data = [
-    PMH_EDITABLE_FIELDS,
-    ...filteredRecords.map(record => PMH_EDITABLE_FIELDS.map(field => {
-      const val = record.fields?.[field];
-      return field === "Date" ? formatDate(val) : field === "Cost" ? formatCurrency(val) : val ?? "";
-    }))
+    PMH_MAIN_FIELDS.map(field => field.label),
+    ...getVisibleRecords().map(record =>
+      PMH_MAIN_FIELDS.map(field => record.fields && record.fields[field.key] || "")
+    )
   ];
   const workbook = XLSX.utils.book_new();
   const worksheet = XLSX.utils.aoa_to_sheet(data);
-  XLSX.utils.book_append_sheet(workbook, worksheet, "PM Histories");
-  XLSX.writeFile(workbook, `PM_Histories_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  XLSX.utils.book_append_sheet(workbook, worksheet, currentSheet);
+  XLSX.writeFile(workbook, `PM_Histories_${currentSheet}_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
-function openPmhModal() {
-  const form = document.getElementById("pmhForm");
-  form.reset();
-  populateFilterOptions();
-  form.elements.namedItem("rowIndex").value = "";
-  form.elements.namedItem("Date").value = new Date().toISOString().slice(0, 10);
-  form.elements.namedItem("Status").value = "Open";
-  isInlineEditing = false;
-  document.getElementById("pmhModal").classList.add("active");
+async function loadData(forceRefresh = false) {
+  apiReady = false;
+  pmhLoadError = "";
+  updateSheetControls();
+  if (forceRefresh) showToast(`Memuat data ${currentSheet}...`, "info");
+  const hasCache = restoreLocalSnapshot(currentSheet);
+  if (hasCache) {
+    dataSourceLabel = "Cache browser";
+    applyFilters();
+  } else {
+    document.getElementById("pmhTableBody").innerHTML =
+      '<tr><td class="pmh-grid-empty" colspan="16">Memuat data PM Histories...</td></tr>';
+  }
+
+  try {
+    const response = await callGasApi({
+      action: "getData",
+      sheet: currentSheet,
+      forceRefresh: Boolean(forceRefresh)
+    });
+    validatePmhResponse(response, currentSheet);
+    if (!Array.isArray(response.records)) throw new Error("Respons server tidak valid.");
+    allRecords = response.records;
+    dropdownOptions = response.options || dropdownOptions;
+    sheetReadOnly = Boolean(response.readOnly);
+    dataSourceLabel = "Server";
+    apiReady = true;
+    pmhLoadError = "";
+    renderSheetTabs(response.sheets);
+    updateSheetControls();
+    saveLocalSnapshot(currentSheet);
+    applyFilters();
+    if (forceRefresh) showToast(`Data ${currentSheet} berhasil diperbarui.`, "success");
+  } catch (error) {
+    console.error("Load PMH error:", error);
+    pmhLoadError = error.message;
+    if (!hasCache) {
+      renderGrid();
+      showToast(`Gagal memuat data: ${error.message}`, "error");
+    } else {
+      showToast(`Cache ditampilkan, tetapi sinkronisasi gagal: ${error.message}`, "error", "Sinkronisasi Gagal");
+    }
+  }
 }
 
-function closePmhModal() {
-  document.getElementById("pmhModal").classList.remove("active");
+function restoreLocalSnapshot(sheetName) {
+  try {
+    const raw = localStorage.getItem(sheetSnapshotKey(sheetName));
+    if (!raw) return false;
+    const snapshot = JSON.parse(raw);
+    if (!snapshot || !Array.isArray(snapshot.records) ||
+        !snapshot.records.every(record => record && record.fields &&
+          hasExpectedFields(record.fields, getExpectedFieldKeys()))) return false;
+    allRecords = snapshot.records;
+    return true;
+  } catch (error) {
+    console.warn("Cache PMH tidak dapat dibaca.", error);
+    return false;
+  }
+}
+
+function saveLocalSnapshot(sheetName) {
+  try {
+    localStorage.setItem(sheetSnapshotKey(sheetName), JSON.stringify({
+      savedAt: Date.now(),
+      records: allRecords
+    }));
+  } catch (error) {
+    console.warn("Cache PMH tidak dapat disimpan.", error);
+  }
 }
 
 function openApiConfigModal() {
@@ -750,31 +845,24 @@ function saveApiConfig() {
   loadData(true);
 }
 
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&")
-    .replace(/"/g, """)
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/'/g, "'");
-}
-
-function escapeJs(value) {
-  return String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/[\r\n]/g, " ");
-}
-
-function renderDashboard() {
-  populateFilterOptions();
-  applyFilters();
-}
-
 document.addEventListener("DOMContentLoaded", () => {
   applyDeveloperAccess();
-  renderDashboard();
-  setTimeout(() => loadData(false), 100);
-  document.addEventListener("click", e => {
-    if (!e.target.closest("#pmhAssetSuggestPopup") && !e.target.closest("[name='Equipment No'], [name='Equipment Name']")) {
-      hidePmhAssetPopup();
+  renderHeaders();
+  renderSheetTabs(PMH_SHEETS);
+  updateSheetControls();
+  const gridBody = document.getElementById("pmhTableBody");
+  const detailBody = document.getElementById("pmhDetailBody");
+  gridBody.addEventListener("focusout", handleGridBlur);
+  gridBody.addEventListener("change", handleGridChange);
+  gridBody.addEventListener("keydown", event => {
+    if (event.key === "Enter" && event.target.matches(".pmh-cell-input") && event.target.tagName !== "SELECT") {
+      event.preventDefault();
+      event.target.blur();
     }
   });
+  detailBody.addEventListener("focusout", handleGridBlur);
+  detailBody.addEventListener("change", handleGridChange);
+  applyFilters();
+  loadData(false);
+  loadAssetCatalog().catch(error => console.error("Fixed Asset catalog error:", error));
 });

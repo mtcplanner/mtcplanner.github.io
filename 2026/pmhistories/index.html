@@ -16,10 +16,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head>
 <body>
-
   <div class="toast-container" id="toastContainer"></div>
 
-  <!-- HEADER -->
   <header class="mr-header">
     <div class="mr-brand">
       <span class="mr-pill">PM HISTORIES</span>
@@ -35,49 +33,47 @@
       <button type="button" class="btn btn-ghost" onclick="exportToExcel()">
         <i class="bi bi-file-earmark-excel"></i> Export .xlsx
       </button>
-      <button type="button" class="btn btn-primary" onclick="openPmhModal()">
+      <button type="button" class="btn btn-primary" id="btnAddPmh" onclick="addDraftRow()">
         <i class="bi bi-plus-lg"></i> Tambah PM History
       </button>
     </div>
   </header>
 
-  <!-- TOOLBAR: KPI ROW (atas) + FILTER ROW (bawah) -->
   <section class="mr-toolbar">
     <div class="kpi-row">
       <div class="kpi-chip">
         <span class="k-lbl">Total Records</span>
         <span class="k-num" id="kpiTotal">0</span>
       </div>
-      <div class="kpi-chip kpi-warn">
-        <span class="k-lbl">Open</span>
+      <div class="kpi-chip kpi-ok">
+        <span class="k-lbl">Accurate</span>
         <span class="k-num" id="kpiOpen">0</span>
       </div>
-      <div class="kpi-chip kpi-ok">
-        <span class="k-lbl">Done</span>
+      <div class="kpi-chip kpi-warn">
+        <span class="k-lbl">Over Due</span>
         <span class="k-num" id="kpiDone">0</span>
       </div>
       <div class="kpi-chip">
-        <span class="k-lbl">Total Cost</span>
+        <span class="k-lbl">Total DT (hours)</span>
         <span class="k-num" id="kpiTotalCost">0</span>
       </div>
       <div class="kpi-chip kpi-danger">
-        <span class="k-lbl">Corrective</span>
+        <span class="k-lbl">Premature</span>
         <span class="k-num" id="kpiUrgent">0</span>
       </div>
     </div>
 
     <div class="filter-row">
-      <select id="filterServiceType" class="ctrl-select" aria-label="Filter service type" onchange="applyFilters()">
-        <option value="ALL">Semua Service Type</option>
+      <select id="filterActivity" class="ctrl-select" aria-label="Filter description" onchange="applyFilters()">
+        <option value="ALL">Semua Description</option>
       </select>
       <select id="filterStatus" class="ctrl-select" aria-label="Filter status" onchange="applyFilters()">
         <option value="ALL">Semua Status</option>
       </select>
-      <input type="text" id="filterSearch" class="ctrl-input" placeholder="Cari equipment / service / mechanic..." style="width:240px;" oninput="applyFilters()" />
+      <input type="text" id="filterSearch" class="ctrl-input" placeholder="Cari equipment / description / lokasi..." style="width:280px;" oninput="applyFilters()" />
     </div>
   </section>
 
-  <!-- WORKBENCH -->
   <main class="mr-workbench">
     <aside class="mr-list-panel">
       <div class="panel-head">
@@ -99,21 +95,20 @@
             <i class="bi bi-card-text"></i> Detail PM History
           </button>
         </div>
-        <div id="activePmhInfo" class="active-mr-label">Semua PM Histories</div>
+        <div class="pmh-panel-status">
+          <div id="pmhSheetMode" class="active-mr-label">Input • dapat diedit</div>
+          <div id="activePmhInfo" class="active-mr-label">Semua PM Histories</div>
+        </div>
       </div>
 
+      <div class="pmh-sheet-tabs" id="pmhSheetTabs" role="tablist" aria-label="Tab sheet PM Histories"></div>
+
       <div class="view-section active" id="viewAll">
-        <div class="table-scroll">
-          <table class="mr-table">
-            <thead>
-              <tr>
-                <th>No</th><th>Date</th><th>Equipment No</th><th>Equipment Name</th>
-                <th>Type</th><th>HM</th><th class="wrap-cell">Service Description</th>
-                <th>Service Type</th><th>Mechanic</th><th>Cost</th><th>Status</th><th>Remarks</th>
-              </tr>
-            </thead>
+        <div class="table-scroll pmh-grid-scroll">
+          <table class="mr-table pmh-grid">
+            <thead id="pmhTableHead"></thead>
             <tbody id="pmhTableBody">
-              <tr><td colspan="12" class="empty-box">Memuat data PM Histories...</td></tr>
+              <tr><td colspan="16" class="empty-box">Memuat data PM Histories...</td></tr>
             </tbody>
           </table>
         </div>
@@ -127,43 +122,6 @@
     </section>
   </main>
 
-  <!-- MODAL TAMBAH/EDIT -->
-  <div class="modal-backdrop" id="pmhModal" aria-hidden="true">
-    <div class="modal-card modal-xl" role="dialog" aria-modal="true" aria-labelledby="pmhModalTitle">
-      <header class="modal-header">
-        <h3 id="pmhModalTitle"><i class="bi bi-clipboard-plus"></i> Tambah PM History</h3>
-        <button type="button" class="modal-close" onclick="closePmhModal()" aria-label="Tutup">&times;</button>
-      </header>
-      <form id="pmhForm" class="backlog-form" onsubmit="submitPmh(event)">
-        <input type="hidden" id="pmhRowIndex" name="rowIndex" />
-        <div class="modal-body">
-          <div class="section-caption">Informasi Equipment & Service</div>
-          <div class="form-grid-4">
-            <div class="form-field"><label for="fieldDate">Date <span class="required">*</span></label><input id="fieldDate" name="Date" type="date" required /></div>
-            <div class="form-field"><label for="fieldEquipmentNo">Equipment No <span class="required">*</span></label><input id="fieldEquipmentNo" name="Equipment No" type="text" placeholder="Pilih dari Fixed Asset..." autocomplete="off" /></div>
-            <div class="form-field"><label for="fieldEquipmentName">Equipment Name <span class="required">*</span></label><input id="fieldEquipmentName" name="Equipment Name" type="text" placeholder="Ketik atau pilih dari Fixed Asset..." autocomplete="off" /></div>
-            <div class="form-field"><label for="fieldType">Type</label><input id="fieldType" name="Type" type="text" readonly /></div>
-            <div class="form-field"><label for="fieldSerialNo">Serial No</label><input id="fieldSerialNo" name="Serial No" type="text" readonly /></div>
-            <div class="form-field"><label for="fieldHM">HM <span class="required">*</span></label><input id="fieldHM" name="HM" type="number" min="0" step="any" required /></div>
-            <div class="form-field"><label for="fieldServiceType">Service Type <span class="required">*</span></label><select id="fieldServiceType" name="Service Type" required></select></div>
-            <div class="form-field"><label for="fieldStatus">Status <span class="required">*</span></label><select id="fieldStatus" name="Status" required></select></div>
-          </div>
-          <div class="form-grid-2">
-            <div class="form-field"><label for="fieldServiceDesc">Service Description</label><textarea id="fieldServiceDesc" name="Service Description" rows="3"></textarea></div>
-            <div class="form-field"><label for="fieldMechanic">Mechanic</label><input id="fieldMechanic" name="Mechanic" type="text" /></div>
-            <div class="form-field"><label for="fieldCost">Cost</label><input id="fieldCost" name="Cost" type="number" min="0" step="any" /></div>
-            <div class="form-field"><label for="fieldRemarks">Remarks</label><textarea id="fieldRemarks" name="Remarks" rows="3"></textarea></div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-ghost" onclick="closePmhModal()">Batal</button>
-          <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle"></i> Simpan PM History</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- MODAL API CONFIG -->
   <div class="modal-backdrop" id="apiConfigModal">
     <div class="modal-card">
       <header class="modal-header">
@@ -182,9 +140,6 @@
       </div>
     </div>
   </div>
-
-  <!-- ASSET PICKER POPUP -->
-  <div id="pmhAssetSuggestPopup" class="backlog-asset-suggest" role="listbox" aria-label="Pilih Fixed Asset"></div>
 
   <script src="../../shared/materialcode-cache.js"></script>
   <script src="app.js"></script>

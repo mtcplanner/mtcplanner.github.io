@@ -7,6 +7,7 @@ const FIXED_ASSET_FIELDS = [
   "equipmentName",
   "type",
   "serialNo",
+  "manufacturer",
   "hm",
   "lastServiceDate",
   "lastOverhaulDate"
@@ -159,7 +160,7 @@ function setSyncStatus(text) {
 async function loadFixedAssets(forceRefresh = false, silentBackground = false) {
   const body = document.getElementById("fixedAssetTableBody");
   if (!silentBackground && !fixedAssetRecords.length) {
-    body.innerHTML = '<tr><td colspan="9" class="fixedasset-loading-cell">Memuat data Fixed Asset...</td></tr>';
+    body.innerHTML = '<tr><td colspan="10" class="fixedasset-loading-cell">Memuat data Fixed Asset...</td></tr>';
   }
   if (silentBackground) setSyncStatus("Menyinkronkan data terbaru...");
 
@@ -191,7 +192,7 @@ async function loadFixedAssets(forceRefresh = false, silentBackground = false) {
       showToast(`Cache tetap ditampilkan, tetapi sinkronisasi gagal: ${error.message}`, "error", "Sinkronisasi Gagal");
     } else {
       const message = escapeHtml(error.message);
-      body.innerHTML = `<tr><td colspan="9" class="fixedasset-empty-cell">${message}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="10" class="fixedasset-empty-cell">${message}</td></tr>`;
       setSyncStatus("Belum tersambung");
       showToast(error.message, "error", "Koneksi Gagal");
     }
@@ -239,7 +240,7 @@ function renderFixedAssetTable() {
   document.getElementById("btnShowAllAssets").hidden = filteredAssetRecords.length <= limit;
 
   if (!records.length) {
-    body.innerHTML = '<tr><td colspan="9" class="fixedasset-empty-cell">Tidak ada data aset yang cocok.</td></tr>';
+    body.innerHTML = '<tr><td colspan="10" class="fixedasset-empty-cell">Tidak ada data aset yang cocok.</td></tr>';
     return;
   }
   body.innerHTML = records.map((record, index) => {
@@ -260,6 +261,7 @@ function renderAssetRow(record, index) {
       <td>${escapeHtml(record.equipmentName)}</td>
       <td>${escapeHtml(record.type)}</td>
       <td>${escapeHtml(record.serialNo)}</td>
+      <td>${escapeHtml(record.manufacturer)}</td>
       <td>${escapeHtml(record.hm)}</td>
       <td>${escapeHtml(formatDisplayDate(record.lastServiceDate))}</td>
       <td>${escapeHtml(formatDisplayDate(record.lastOverhaulDate))}</td>
@@ -290,6 +292,7 @@ function renderEditingAssetRow(record, index) {
       <td>${textInput("equipmentName", record.equipmentName)}</td>
       <td>${textInput("type", record.type)}</td>
       <td>${textInput("serialNo", record.serialNo)}</td>
+      <td>${textInput("manufacturer", record.manufacturer)}</td>
       <td>${numberInput}</td>
       <td>${dateInput("lastServiceDate")}</td>
       <td>${dateInput("lastOverhaulDate")}</td>
@@ -484,6 +487,7 @@ function exportFixedAssets() {
     "Equipment Name": String(record.equipmentName || ""),
     "Type": String(record.type || ""),
     "Serial No": String(record.serialNo || ""),
+    "Manufacture": String(record.manufacturer || ""),
     "HM": record.hm,
     "Last Service Date": formatDisplayDate(record.lastServiceDate),
     "Last Overhaul Date": formatDisplayDate(record.lastOverhaulDate)

@@ -42,7 +42,7 @@
 }
 
 .fixedasset-table {
-  min-width: 1120px;
+  min-width: 1260px;
 }
 
 .fixedasset-table thead th {
@@ -67,11 +67,13 @@
 .fixedasset-table th:nth-child(5),
 .fixedasset-table td:nth-child(5) { min-width: 145px; }
 .fixedasset-table th:nth-child(6),
-.fixedasset-table td:nth-child(6) { min-width: 90px; }
+.fixedasset-table td:nth-child(6) { min-width: 145px; }
 .fixedasset-table th:nth-child(7),
-.fixedasset-table td:nth-child(7),
+.fixedasset-table td:nth-child(7) { min-width: 90px; }
 .fixedasset-table th:nth-child(8),
-.fixedasset-table td:nth-child(8) { min-width: 145px; }
+.fixedasset-table td:nth-child(8),
+.fixedasset-table th:nth-child(9),
+.fixedasset-table td:nth-child(9) { min-width: 145px; }
 .fixedasset-table th:last-child,
 .fixedasset-table td:last-child { min-width: 145px; }
 
