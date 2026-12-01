@@ -95,9 +95,10 @@
             <i class="bi bi-card-text"></i> Detail PM History
           </button>
         </div>
-        <div class="pmh-panel-status">
-          <div id="pmhSheetMode" class="active-mr-label">Input • dapat diedit</div>
-          <div id="activePmhInfo" class="active-mr-label">Semua PM Histories</div>
+        <div class="detail-head-actions">
+          <button type="button" class="btn btn-primary" id="btnCalcSchedule" hidden onclick="openCalculateScheduleModal(currentSheet)">
+            <i class="bi bi-calculator"></i> Calculate Schedule
+          </button>
         </div>
       </div>
 
@@ -137,6 +138,84 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" onclick="closeApiConfigModal()">Tutup</button>
         <button type="button" class="btn btn-primary" onclick="saveApiConfig()">Simpan & Muat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CALCULATE SCHEDULE MODAL -->
+  <div class="modal-backdrop" id="calcScheduleModal" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="calcScheduleModalTitle">
+      <header class="modal-header">
+        <h3 id="calcScheduleModalTitle"><i class="bi bi-calculator"></i> Calculate Schedule PM</h3>
+        <button type="button" class="modal-close" onclick="closeCalculateScheduleModal()" aria-label="Tutup">&times;</button>
+      </header>
+      <form id="calcScheduleForm" onsubmit="submitCalculateSchedule(event)">
+        <div class="modal-body">
+          <div class="form-field">
+            <label>Sheet Rig (Lokasi)</label>
+            <input type="text" id="calcSheetName" readonly style="background:#f8fafc; color:#64748b;" />
+          </div>
+
+          <div class="form-field">
+            <label for="calcMode">Mode Calculate</label>
+            <select id="calcMode" class="ctrl-select">
+              <option value="initial">Calculate Initial (Mulai dari Awal)</option>
+              <option value="next">Next Calculate (Re-Adjustment)</option>
+            </select>
+          </div>
+
+          <div class="form-field" id="calcDateGroup">
+            <label for="calcStartDate">Start Date <span class="required">*</span></label>
+            <input type="date" id="calcStartDate" class="ctrl-input" />
+          </div>
+          <div class="form-field" id="calcEndDateGroup">
+            <label for="calcEndDate">End Date <span class="required">*</span></label>
+            <input type="date" id="calcEndDate" class="ctrl-input" />
+          </div>
+
+          <button type="button" class="btn btn-ghost" onclick="openMasterEquipmentEditor()">
+            <i class="bi bi-pencil-square"></i> Edit Master_Equipment
+          </button>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeCalculateScheduleModal()">Batal</button>
+          <button type="submit" class="btn btn-primary"><i class="bi bi-calculator"></i> Jalankan Calculate</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="masterEquipmentModal" aria-hidden="true">
+    <div class="modal-card modal-xl master-equipment-modal" role="dialog" aria-modal="true" aria-labelledby="masterEquipmentModalTitle">
+      <header class="modal-header">
+        <h3 id="masterEquipmentModalTitle"><i class="bi bi-pencil-square"></i> Edit Master_Equipment</h3>
+        <button type="button" class="modal-close" onclick="closeMasterEquipmentEditor()" aria-label="Tutup">&times;</button>
+      </header>
+      <div class="modal-body">
+        <div class="master-equipment-toolbar">
+          <input type="search" id="masterEquipmentSearch" class="ctrl-input" placeholder="Cari di seluruh kolom..." oninput="filterMasterEquipmentRows(this.value)" />
+          <span id="masterEquipmentSummary" class="text-muted">Memuat Master_Equipment...</span>
+        </div>
+        <small class="text-muted">Mengedit data baris 3 ke bawah pada kolom B:Y. Sel yang berisi formula tidak dapat diedit.</small>
+        <div class="master-equipment-scroll">
+          <table class="mr-table master-equipment-table">
+            <thead id="masterEquipmentHead"></thead>
+            <tbody id="masterEquipmentBody">
+              <tr><td class="empty-box">Memuat Master_Equipment...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer master-equipment-footer">
+        <button type="button" class="btn btn-ghost" onclick="closeMasterEquipmentEditor()">Tutup</button>
+        <div class="master-equipment-pagination">
+          <button type="button" class="btn btn-ghost btn-sm" id="masterEquipmentPrev" onclick="changeMasterEquipmentPage(-1)">Sebelumnya</button>
+          <span id="masterEquipmentPageLabel" class="text-muted"></span>
+          <button type="button" class="btn btn-ghost btn-sm" id="masterEquipmentNext" onclick="changeMasterEquipmentPage(1)">Berikutnya</button>
+        </div>
+        <button type="button" class="btn btn-primary" id="masterEquipmentSave" onclick="saveMasterEquipmentEdits()">
+          <i class="bi bi-check2"></i> Simpan Perubahan
+        </button>
       </div>
     </div>
   </div>

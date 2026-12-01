@@ -54,10 +54,18 @@ let currentView = "all";
 let currentSheet = "";
 let sheetReadOnly = false;
 let apiReady = false;
+let pmhLoadRequestId = 0;
 let dropdownOptions = { locations: [], intervals: [], progressActivities: [] };
 let fixedAssetRecords = [];
 let assetCatalogPromise = null;
 let pmhLoadError = "";
+let masterEquipmentHeaders = [];
+let masterEquipmentRows = [];
+let masterEquipmentColumnTypes = [];
+let masterEquipmentEdits = Object.create(null);
+let masterEquipmentPage = 0;
+let masterEquipmentSearch = "";
+const MASTER_EQUIPMENT_PAGE_SIZE = 20;
 
 function getGasUrl() {
   return (localStorage.getItem(STORAGE_KEY_API) || DEFAULT_GAS_URL).trim();
@@ -165,6 +173,15 @@ function getVisibleRecords() {
 
 function currentSheetIsReadOnly() {
   return !apiReady || sheetReadOnly || !currentSheet;
+}
+
+// Fungsi cek apakah sheet adalah rig sheet (untuk Calculate Schedule)
+function isRigSheet(sheetName) {
+  if (!sheetName) return false;
+  // Cek apakah sheet ada di Master_Equipment (via data yang sudah load)
+  // Atau pakai pattern umum: bukan "Data", bukan "Master_Equipment"
+  const excluded = ["Data", "Master_Equipment", "Data_Entry", "Entry", "Template"];
+  return !excluded.some(ex => sheetName.toLowerCase() === ex.toLowerCase());
 }
 
 function validatePmhResponse(response, sheetName) {
@@ -332,10 +349,9 @@ function renderSheetTabs(sheets) {
 
 function updateSheetControls() {
   const readOnly = currentSheetIsReadOnly();
+  const rigSheet = isRigSheet(currentSheet);
   document.getElementById("btnAddPmh").hidden = !apiReady || !currentSheet || readOnly;
-  document.getElementById("pmhSheetMode").textContent = !currentSheet
-    ? (apiReady ? "Tidak ada sheet terdaftar di Data" : "Memuat daftar sheet...")
-    : readOnly ? `${currentSheet} • tampilan baca-saja` : `${currentSheet} • dapat diedit`;
+  document.getElementById("btnCalcSchedule").hidden = !apiReady || !currentSheet || readOnly || !rigSheet;
 }
 
 async function switchSheet(sheetName) {
@@ -351,6 +367,7 @@ async function switchSheet(sheetName) {
   renderSheetTabs(PMH_SHEETS);
   updateSheetControls();
   await loadData(false);
+  if (currentSheet !== sheetName) return;
   if (filteredRecords.length) selectRow(Number(filteredRecords[0].rowIndex));
 }
 
@@ -379,7 +396,6 @@ function renderDetail() {
   const record = allRecords.find(item => Number(item.rowIndex) === Number(selectedRowIndex));
   if (!record) {
     container.innerHTML = `<div class="empty-box">Pilih PM History di panel kiri untuk melihat detail.</div>`;
-    document.getElementById("activePmhInfo").textContent = "Pilih PM History";
     return;
   }
 
@@ -396,27 +412,109 @@ function renderDetail() {
   if (status === "overdue") details.push(...PMH_DETAIL_FIELDS.overdue);
   if (status === "premature") details.push(...PMH_DETAIL_FIELDS.premature);
   details.push(...PMH_DETAIL_FIELDS.progress);
-  document.getElementById("activePmhInfo").textContent = `PM History: ${equipment}`;
 
-  const content = details.map(field => renderDetailField(record, field)).join("");
+  // Edit/Save buttons untuk inline editing di detail
+  const isEditing = detailEditMode === record.rowIndex;
+  const editBtnHtml = !currentSheetIsReadOnly()
+    ? isEditing
+      ? `<button type="button" class="btn btn-primary btn-sm" onclick="saveDetailEdit(${record.rowIndex})">
+           <i class="bi bi-check2-circle"></i> Simpan Perubahan
+         </button>
+         <button type="button" class="btn btn-ghost btn-sm" onclick="cancelDetailEdit()">
+           <i class="bi bi-x-circle"></i> Batal
+         </button>`
+      : `<button type="button" class="btn btn-ghost btn-sm" onclick="startDetailEdit(${record.rowIndex})">
+           <i class="bi bi-pencil"></i> Edit
+         </button>`
+    : "";
+
+  const content = details.map(field => renderDetailField(record, field, isEditing)).join("");
   container.innerHTML = `
     <div class="doc-summary-box">
       <div>
         <div class="backlog-detail-heading">${escapeHtml(equipment)}</div>
         <div class="backlog-card-sub">${escapeHtml(fields.equipmentNo || "-")} · ${escapeHtml(fields.description || "-")}</div>
       </div>
-      ${currentSheetIsReadOnly() ? "" : `<button type="button" class="btn btn-ghost btn-sm backlog-delete" onclick="deleteRecord(${Number(record.rowIndex)})">
-        <i class="bi bi-trash3"></i> Hapus
-      </button>`}
+      <div class="backlog-detail-actions no-print">
+        ${editBtnHtml}
+        ${currentSheetIsReadOnly() ? "" : `<button type="button" class="btn btn-ghost btn-sm backlog-delete" onclick="deleteRecord(${Number(record.rowIndex)})">
+          <i class="bi bi-trash3"></i> Hapus
+        </button>`}
+      </div>
     </div>
     <div class="backlog-detail-grid pmh-detail-grid">${content}</div>`;
 }
 
-function renderDetailField(record, field) {
+let detailEditMode = null;
+
+function startDetailEdit(rowIndex) {
+  detailEditMode = rowIndex;
+  renderDetail();
+}
+
+function cancelDetailEdit() {
+  detailEditMode = null;
+  renderDetail();
+}
+
+async function saveDetailEdit(rowIndex) {
+  if (currentSheetIsReadOnly()) return showToast("Sheet ini read-only.", "error");
+
+  const record = allRecords.find(item => Number(item.rowIndex) === Number(rowIndex));
+  if (!record) return;
+
+  const fields = {};
+  const editableFields = [...PMH_MAIN_FIELDS, ...PMH_DETAIL_FIELDS.base, ...PMH_DETAIL_FIELDS.overdue, ...PMH_DETAIL_FIELDS.premature, ...PMH_DETAIL_FIELDS.progress]
+    .filter(f => f.editable && !f.assetBound);
+
+  editableFields.forEach(field => {
+    const input = document.getElementById(`detail-${rowIndex}-${field.key}`);
+    if (!input) return;
+    const value = input.value.trim();
+    const previousValue = String(record.fields[field.key] == null ? "" : record.fields[field.key]).trim();
+    if (value !== previousValue) fields[field.key] = value;
+  });
+
+  if (Object.keys(fields).length === 0) {
+    detailEditMode = null;
+    renderDetail();
+    showToast("Tidak ada perubahan untuk disimpan.", "info");
+    return;
+  }
+
+  showSaveLoading("Menyimpan perubahan");
+  try {
+    const response = await callGasApi({
+      action: "updateFields",
+      sheet: currentSheet,
+      rowIndex: Number(rowIndex),
+      fields
+    });
+    validatePmhResponse(response, currentSheet);
+    if (!Array.isArray(response.records)) throw new Error("Respons server tidak valid.");
+    allRecords = response.records;
+    dropdownOptions = response.options || dropdownOptions;
+    dataSourceLabel = "Server";
+    saveLocalSnapshot(currentSheet);
+    Swal.close();
+    detailEditMode = null;
+    applyFilters();
+    renderDetail();
+    showToast("Perubahan berhasil disimpan.", "success");
+  } catch (error) {
+    Swal.close();
+    Swal.fire({ icon: "error", title: "Gagal Simpan", text: error.message });
+  }
+}
+
+function renderDetailField(record, field, isEditing) {
   const fields = record.fields || {};
   const value = fields[field.key] == null ? "" : fields[field.key];
   const label = escapeHtml(field.label);
-  if (!field.editable || currentSheetIsReadOnly()) {
+  // Read-only jika: tidak editable, sheet read-only, atau tidak dalam mode edit
+  const readOnly = !field.editable || currentSheetIsReadOnly() || !isEditing || field.assetBound;
+
+  if (readOnly) {
     const display = value === "" ? "-" : `${escapeHtml(value)}${field.suffix || ""}`;
     return `<div class="backlog-detail-field">
       <div class="backlog-detail-label">${label}</div>
@@ -778,26 +876,37 @@ function exportToExcel() {
 }
 
 async function loadData(forceRefresh = false) {
-  apiReady = false;
+  const sheetName = currentSheet;
+  const requestId = ++pmhLoadRequestId;
   pmhLoadError = "";
-  updateSheetControls();
-  if (forceRefresh) showToast(`Memuat data ${currentSheet}...`, "info");
-  const hasCache = restoreLocalSnapshot(currentSheet);
+  const hasCache = restoreLocalSnapshot(sheetName);
   if (hasCache) {
     dataSourceLabel = "Cache browser";
     applyFilters();
+    if (!forceRefresh) {
+      apiReady = true;
+      sheetReadOnly = false;
+      updateSheetControls();
+      return;
+    }
   } else {
-    document.getElementById("pmhTableBody").innerHTML =
-      '<tr><td class="pmh-grid-empty" colspan="17">Memuat data PM Histories...</td></tr>';
+    allRecords = [];
+    dataSourceLabel = "Server";
+    applyFilters();
   }
+
+  apiReady = false;
+  updateSheetControls();
+  if (forceRefresh) showToast(`Memuat data ${sheetName}...`, "info");
 
   try {
     const response = await callGasApi({
       action: "getData",
-      sheet: currentSheet,
+      sheet: sheetName,
       forceRefresh: Boolean(forceRefresh)
     });
-    validatePmhResponse(response, currentSheet);
+    if (requestId !== pmhLoadRequestId || currentSheet !== sheetName) return;
+    validatePmhResponse(response, sheetName);
     if (!Array.isArray(response.records)) throw new Error("Respons server tidak valid.");
     allRecords = response.records;
     dropdownOptions = response.options || dropdownOptions;
@@ -811,12 +920,18 @@ async function loadData(forceRefresh = false) {
     applyFilters();
     if (forceRefresh) showToast(`Data ${currentSheet} berhasil diperbarui.`, "success");
   } catch (error) {
+    if (requestId !== pmhLoadRequestId || currentSheet !== sheetName) return;
     console.error("Load PMH error:", error);
     pmhLoadError = error.message;
     if (!hasCache) {
+      apiReady = false;
+      updateSheetControls();
       renderGrid();
       showToast(`Gagal memuat data: ${error.message}`, "error");
     } else {
+      apiReady = true;
+      sheetReadOnly = false;
+      updateSheetControls();
       showToast(`Cache ditampilkan, tetapi sinkronisasi gagal: ${error.message}`, "error", "Sinkronisasi Gagal");
     }
   }
@@ -848,6 +963,248 @@ function saveLocalSnapshot(sheetName) {
     console.warn("Cache PMH tidak dapat disimpan.", error);
   }
 }
+
+function openCalculateScheduleModal(rigSheet) {
+  if (!rigSheet) return;
+  currentCalcRigSheet = rigSheet;
+
+  document.getElementById("calcSheetName").value = rigSheet;
+  document.getElementById("calcMode").value = "initial";
+  const startDate = new Date();
+  const endDate = new Date(startDate);
+  endDate.setDate(endDate.getDate() + 30);
+  document.getElementById("calcStartDate").value = toLocalDateInputValue(startDate);
+  document.getElementById("calcEndDate").value = toLocalDateInputValue(endDate);
+  document.getElementById("calcScheduleModal").classList.add("active");
+}
+
+function toLocalDateInputValue(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function closeCalculateScheduleModal() {
+  document.getElementById("calcScheduleModal").classList.remove("active");
+  currentCalcRigSheet = null;
+}
+
+async function submitCalculateSchedule(event) {
+  event.preventDefault();
+  const rigSheet = currentCalcRigSheet;
+  if (!rigSheet) return showToast("Sheet rig tidak ditemukan.", "error");
+
+  const mode = document.getElementById("calcMode").value;
+  const startDate = document.getElementById("calcStartDate").value;
+  const endDate = document.getElementById("calcEndDate").value;
+  if (!startDate || !endDate) {
+    return showToast("Start Date dan End Date wajib diisi.", "error");
+  }
+  if (endDate < startDate) {
+    return showToast("End Date tidak boleh lebih awal dari Start Date.", "error");
+  }
+
+  closeCalculateScheduleModal();
+  showSaveLoading("Menghitung jadwal PM untuk " + rigSheet);
+
+  try {
+    const response = await callGasApi({
+      action: "calculateSchedule",
+      sheet: rigSheet,
+      mode: mode,
+      useSheetDates: false,
+      startDate: startDate,
+      endDate: endDate
+    });
+
+    Swal.close();
+
+    let msg = response.message || "Calculate Schedule berhasil.";
+    if (response.missingEquipments && response.missingEquipments.length > 0) {
+      msg += "\n\nPerhatian: Equipment berikut tidak ditemukan di Entry Data:\n- " + response.missingEquipments.join("\n- ");
+    }
+
+    Swal.fire({
+      icon: "success",
+      title: "Berhasil",
+      html: msg.replace(/\n/g, "<br>"),
+      confirmButtonText: "OK"
+    });
+
+    // Refresh data jika perlu
+    if (currentSheet === rigSheet) {
+      loadData(true);
+    }
+
+  } catch (error) {
+    Swal.close();
+    Swal.fire({ icon: "error", title: "Gagal Calculate", text: error.message });
+  }
+}
+
+async function openMasterEquipmentEditor() {
+  masterEquipmentHeaders = [];
+  masterEquipmentRows = [];
+  masterEquipmentColumnTypes = [];
+  masterEquipmentEdits = Object.create(null);
+  masterEquipmentPage = 0;
+  masterEquipmentSearch = "";
+  document.getElementById("masterEquipmentSearch").value = "";
+  document.getElementById("masterEquipmentHead").innerHTML = "";
+  document.getElementById("masterEquipmentBody").innerHTML =
+    '<tr><td class="empty-box" colspan="25">Memuat Master_Equipment...</td></tr>';
+  document.getElementById("masterEquipmentModal").classList.add("active");
+
+  try {
+    const response = await callGasApi({ action: "getMasterEquipment" });
+    if (!Array.isArray(response.headers) || !Array.isArray(response.rows) ||
+        !Array.isArray(response.columnTypes) ||
+        response.headers.length !== 24 ||
+        response.columnTypes.length !== 24 ||
+        !response.rows.every(row => row && Number.isInteger(Number(row.rowIndex)) &&
+          Array.isArray(row.values) && row.values.length === 24 &&
+          Array.isArray(row.formulas) && row.formulas.length === 24)) {
+      throw new Error("Respons Master_Equipment tidak valid.");
+    }
+    masterEquipmentHeaders = response.headers;
+    masterEquipmentRows = response.rows;
+    masterEquipmentColumnTypes = response.columnTypes;
+    renderMasterEquipmentRows();
+  } catch (error) {
+    document.getElementById("masterEquipmentBody").innerHTML =
+      `<tr><td class="empty-box" colspan="25">${escapeHtml(error.message)}</td></tr>`;
+    document.getElementById("masterEquipmentSummary").textContent = "Gagal memuat data.";
+    showToast(`Gagal memuat Master_Equipment: ${error.message}`, "error");
+  }
+}
+
+async function closeMasterEquipmentEditor() {
+  if (Object.keys(masterEquipmentEdits).length) {
+    const result = await Swal.fire({
+      icon: "warning",
+      title: "Perubahan belum disimpan",
+      text: "Tutup editor dan buang perubahan yang belum disimpan?",
+      showCancelButton: true,
+      confirmButtonText: "Buang perubahan",
+      cancelButtonText: "Kembali mengedit"
+    });
+    if (!result.isConfirmed) return;
+  }
+  document.getElementById("masterEquipmentModal").classList.remove("active");
+  masterEquipmentEdits = Object.create(null);
+}
+
+function filterMasterEquipmentRows(value) {
+  masterEquipmentSearch = String(value || "").trim().toLowerCase();
+  masterEquipmentPage = 0;
+  renderMasterEquipmentRows();
+}
+
+function changeMasterEquipmentPage(offset) {
+  masterEquipmentPage += offset;
+  renderMasterEquipmentRows();
+}
+
+function renderMasterEquipmentRows() {
+  const head = document.getElementById("masterEquipmentHead");
+  const body = document.getElementById("masterEquipmentBody");
+  const matchingRows = masterEquipmentRows.filter(row =>
+    !masterEquipmentSearch || row.values.some(value => String(value || "").toLowerCase().includes(masterEquipmentSearch))
+  );
+  const pageCount = Math.max(1, Math.ceil(matchingRows.length / MASTER_EQUIPMENT_PAGE_SIZE));
+  masterEquipmentPage = Math.max(0, Math.min(masterEquipmentPage, pageCount - 1));
+  const start = masterEquipmentPage * MASTER_EQUIPMENT_PAGE_SIZE;
+  const pageRows = matchingRows.slice(start, start + MASTER_EQUIPMENT_PAGE_SIZE);
+
+  head.innerHTML = `<tr><th>Baris</th>${masterEquipmentHeaders.map((header, index) =>
+    `<th>${escapeHtml(header || `Kolom ${index + 1}`)}</th>`
+  ).join("")}</tr>`;
+  body.innerHTML = pageRows.map(row => `<tr>
+    <td>${row.rowIndex}</td>
+    ${row.values.map((originalValue, columnIndex) => {
+      const key = `${row.rowIndex}:${columnIndex}`;
+      const value = Object.prototype.hasOwnProperty.call(masterEquipmentEdits, key)
+        ? masterEquipmentEdits[key]
+        : originalValue;
+      const isFormula = Boolean(row.formulas[columnIndex]);
+      return `<td><input type="text" class="ctrl-input master-equipment-cell"
+        data-row-index="${row.rowIndex}" data-column-index="${columnIndex}"
+        value="${escapeHtml(value)}" aria-label="${escapeHtml(masterEquipmentHeaders[columnIndex] || `Kolom ${columnIndex + 1}`)}"
+        ${isFormula ? 'disabled title="Sel berisi formula dan tidak dapat diedit."' : ""}
+        oninput="handleMasterEquipmentInput(event)" /></td>`;
+    }).join("")}
+  </tr>`).join("") || `<tr><td class="empty-box" colspan="25">Tidak ada baris yang cocok.</td></tr>`;
+
+  const dirtyCount = Object.keys(masterEquipmentEdits).length;
+  document.getElementById("masterEquipmentSummary").textContent =
+    `${matchingRows.length} baris cocok • ${dirtyCount} sel berubah`;
+  document.getElementById("masterEquipmentPageLabel").textContent =
+    `${matchingRows.length ? start + 1 : 0}–${Math.min(start + MASTER_EQUIPMENT_PAGE_SIZE, matchingRows.length)} dari ${matchingRows.length}`;
+  document.getElementById("masterEquipmentPrev").disabled = masterEquipmentPage === 0;
+  document.getElementById("masterEquipmentNext").disabled = masterEquipmentPage >= pageCount - 1;
+  document.getElementById("masterEquipmentSave").disabled = dirtyCount === 0;
+}
+
+function handleMasterEquipmentInput(event) {
+  const input = event.target;
+  if (!input.matches(".master-equipment-cell")) return;
+  const rowIndex = Number(input.dataset.rowIndex);
+  const columnIndex = Number(input.dataset.columnIndex);
+  const row = masterEquipmentRows.find(item => Number(item.rowIndex) === rowIndex);
+  if (!row) return;
+
+  const key = `${rowIndex}:${columnIndex}`;
+  if (input.value === String(row.values[columnIndex] == null ? "" : row.values[columnIndex])) {
+    delete masterEquipmentEdits[key];
+  } else {
+    masterEquipmentEdits[key] = input.value;
+  }
+  const dirtyCount = Object.keys(masterEquipmentEdits).length;
+  document.getElementById("masterEquipmentSummary").textContent =
+    `${masterEquipmentRows.filter(item => !masterEquipmentSearch ||
+      item.values.some(value => String(value || "").toLowerCase().includes(masterEquipmentSearch))
+    ).length} baris cocok • ${dirtyCount} sel berubah`;
+  document.getElementById("masterEquipmentSave").disabled = dirtyCount === 0;
+}
+
+async function saveMasterEquipmentEdits() {
+  const updates = Object.keys(masterEquipmentEdits).map(key => {
+    const [rowIndex, columnIndex] = key.split(":").map(Number);
+    return {
+      rowIndex,
+      columnIndex,
+      valueType: masterEquipmentColumnTypes[columnIndex] || "text",
+      value: masterEquipmentEdits[key]
+    };
+  });
+  if (!updates.length) return;
+
+  showSaveLoading("Menyimpan Master_Equipment");
+  try {
+    const response = await callGasApi({
+      action: "updateMasterEquipment",
+      updates
+    });
+    if (!response || response.success !== true ||
+        Number(response.updatedCount) !== updates.length) {
+      throw new Error(response && response.message || "Respons penyimpanan Master_Equipment tidak valid.");
+    }
+    updates.forEach(update => {
+      const row = masterEquipmentRows.find(item => Number(item.rowIndex) === update.rowIndex);
+      if (row) row.values[update.columnIndex] = update.value;
+    });
+    masterEquipmentEdits = Object.create(null);
+    renderMasterEquipmentRows();
+    Swal.close();
+    showToast(`${updates.length} sel Master_Equipment berhasil disimpan.`, "success");
+  } catch (error) {
+    Swal.close();
+    showToast(`Gagal menyimpan Master_Equipment: ${error.message}`, "error");
+  }
+}
+
+let currentCalcRigSheet = null;
 
 function openApiConfigModal() {
   if (resolveUserRole().toLowerCase() !== "developer") return;

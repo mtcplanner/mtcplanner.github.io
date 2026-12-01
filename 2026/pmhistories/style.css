@@ -80,6 +80,7 @@ html, body {
   padding: 5px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
   transition: var(--transition);
 }
+.btn[hidden] { display: none; }
 .btn-sm { padding: 4px 8px; font-size: 10.5px; }
 .btn-primary {
   background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
@@ -180,8 +181,7 @@ html, body {
   font-size: 10.5px; font-weight: 700; color: var(--text-secondary); cursor: pointer;
 }
 .tab-btn.active { background: #ffffff; color: var(--primary); box-shadow: 0 1px 2px rgba(0,0,0,0.06); font-weight: 800; }
-.active-mr-label { font-size: 11px; font-weight: 700; color: var(--text-secondary); }
-.pmh-panel-status { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.detail-head-actions { display: flex; align-items: center; justify-content: flex-end; margin-left: auto; }
 .pmh-sheet-tabs {
   display: flex; flex: 0 0 auto; gap: 3px; padding: 6px 10px 0;
   overflow-x: auto; border-bottom: 1px solid var(--border-color); background: #ffffff;
@@ -309,6 +309,7 @@ table.mr-table tbody td.wrap-cell {
 }
 .modal-backdrop.active .modal-card { transform: scale(1); }
 .modal-xl { max-width: 900px; }
+.master-equipment-modal { max-width: min(96vw, 1200px); }
 .modal-header {
   display: flex; align-items: center; justify-content: space-between;
   padding: 14px 20px; border-bottom: 1px solid var(--border-color);
@@ -321,6 +322,20 @@ table.mr-table tbody td.wrap-cell {
   display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px;
   border-top: 1px solid var(--border-color);
 }
+.master-equipment-toolbar, .master-equipment-pagination {
+  display: flex; align-items: center; gap: 8px;
+}
+.master-equipment-toolbar { justify-content: space-between; margin-bottom: 10px; }
+.master-equipment-toolbar .ctrl-input { width: min(360px, 60%); }
+.master-equipment-scroll { max-height: 58vh; overflow: auto; border: 1px solid var(--border-color); }
+.master-equipment-table { min-width: max-content; }
+.master-equipment-table th { position: sticky; top: 0; z-index: 1; }
+.master-equipment-table td { min-width: 150px; padding: 3px; }
+.master-equipment-table td:first-child { min-width: 60px; text-align: center; }
+.master-equipment-table .master-equipment-cell { width: 100%; min-width: 140px; }
+.master-equipment-table .master-equipment-cell:disabled { background: #f1f5f9; color: var(--text-muted); }
+.master-equipment-footer { align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.master-equipment-pagination { justify-content: center; }
 
 /* === RESPONSIVE === */
 @media (max-width: 1024px) {
@@ -492,5 +507,23 @@ table.mr-table.pmh-grid {
 .pmh-detail-grid .pmh-cell-input[type="number"] { text-align: left; }
 @media (max-width: 700px) {
   .pmh-grid-scroll { height: 100%; }
-  .pmh-panel-status { align-items: flex-start; }
+  .master-equipment-footer { justify-content: center; }
+  .master-equipment-toolbar { align-items: flex-start; flex-direction: column; }
+  .master-equipment-toolbar .ctrl-input { width: 100%; }
+}
+
+/* Calculate Schedule Modal */
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.checkbox-label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
 }
