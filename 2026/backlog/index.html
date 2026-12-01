@@ -16,8 +16,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head>
 <body>
+
   <div class="toast-container" id="toastContainer"></div>
 
+  <!-- HEADER -->
   <header class="mr-header">
     <div class="mr-brand">
       <span class="mr-pill">BACKLOG</span>
@@ -42,14 +44,31 @@
     </div>
   </header>
 
-  <section class="mr-toolbar backlog-toolbar">
+  <!-- TOOLBAR: KPI ROW (atas) + FILTER ROW (bawah) -->
+  <section class="mr-toolbar">
     <div class="kpi-row">
-      <div class="kpi-chip"><span class="k-lbl">Total Backlog</span><span class="k-num" id="kpiTotal">0</span></div>
-      <div class="kpi-chip kpi-warn"><span class="k-lbl">Open</span><span class="k-num" id="kpiOpen">0</span></div>
-      <div class="kpi-chip"><span class="k-lbl">Scheduled</span><span class="k-num" id="kpiScheduled">0</span></div>
-      <div class="kpi-chip kpi-ok"><span class="k-lbl">Finish</span><span class="k-num" id="kpiFinish">0</span></div>
-      <div class="kpi-chip kpi-danger"><span class="k-lbl">P3 / Urgent</span><span class="k-num" id="kpiUrgent">0</span></div>
+      <div class="kpi-chip">
+        <span class="k-lbl">Total Backlog</span>
+        <span class="k-num" id="kpiTotal">0</span>
+      </div>
+      <div class="kpi-chip kpi-warn">
+        <span class="k-lbl">Open</span>
+        <span class="k-num" id="kpiOpen">0</span>
+      </div>
+      <div class="kpi-chip">
+        <span class="k-lbl">Scheduled</span>
+        <span class="k-num" id="kpiScheduled">0</span>
+      </div>
+      <div class="kpi-chip kpi-ok">
+        <span class="k-lbl">Finish</span>
+        <span class="k-num" id="kpiFinish">0</span>
+      </div>
+      <div class="kpi-chip kpi-danger">
+        <span class="k-lbl">P3 / Urgent</span>
+        <span class="k-num" id="kpiUrgent">0</span>
+      </div>
     </div>
+
     <div class="filter-row">
       <select id="filterEvent" class="ctrl-select" aria-label="Filter event" onchange="applyFilters()">
         <option value="ALL">Semua Event</option>
@@ -63,11 +82,12 @@
       <select id="filterStatus" class="ctrl-select" aria-label="Filter status" onchange="applyFilters()">
         <option value="ALL">Semua Status</option>
       </select>
-      <input type="text" id="filterSearch" class="ctrl-input backlog-search" placeholder="Cari equipment / anomaly / document..." />
+      <input type="text" id="filterSearch" class="ctrl-input" placeholder="Cari equipment / anomaly / document..." style="width:240px;" oninput="applyFilters()" />
     </div>
   </section>
 
-  <main class="mr-workbench backlog-workbench">
+  <!-- WORKBENCH -->
+  <main class="mr-workbench">
     <aside class="mr-list-panel">
       <div class="panel-head">
         <span><i class="bi bi-list-task"></i> Daftar Backlog</span>
@@ -93,11 +113,11 @@
 
       <div class="view-section active" id="viewAll">
         <div class="table-scroll">
-          <table class="mr-table backlog-table">
+          <table class="mr-table">
             <thead>
               <tr>
                 <th>No</th><th>Date Found</th><th>Event</th><th>Equipment No</th><th>Equipment Name</th>
-                <th>Type</th><th>HM</th><th class="backlog-wrap-cell">Anomaly / WO Description</th><th class="backlog-action-cell">Action Required</th><th class="backlog-sparepart-cell">Sparepart Need</th>
+                <th>Type</th><th>HM</th><th class="wrap-cell">Anomaly / WO Description</th><th class="wrap-cell">Action Required</th><th class="wrap-cell">Sparepart Need</th>
                 <th>Critical / Priorities</th><th>Material Status</th><th>Document No</th><th>Status</th><th>Date Closed</th>
               </tr>
             </thead>
@@ -106,9 +126,6 @@
             </tbody>
           </table>
         </div>
-        <button type="button" class="btn btn-ghost backlog-more" id="btnShowAllRows" onclick="showAllRows()" style="display:none;">
-          Tampilkan semua baris
-        </button>
       </div>
 
       <div class="view-section" id="viewDetail">
@@ -119,16 +136,17 @@
     </section>
   </main>
 
-  <div class="modal-backdrop" id="backlogModal">
-    <div class="modal-card modal-xl">
-      <div class="modal-header">
+  <!-- MODAL TAMBAH/EDIT BACKLOG -->
+  <div class="modal-backdrop" id="backlogModal" aria-hidden="true">
+    <div class="modal-card modal-xl" role="dialog" aria-modal="true" aria-labelledby="backlogModalTitle">
+      <header class="modal-header">
         <h3 id="backlogModalTitle"><i class="bi bi-clipboard-plus"></i> Tambah Backlog</h3>
         <button type="button" class="modal-close" onclick="closeBacklogModal()" aria-label="Tutup">&times;</button>
-      </div>
-      <form id="backlogForm" onsubmit="submitBacklog(event)">
+      </header>
+      <form id="backlogForm" class="backlog-form" onsubmit="submitBacklog(event)">
         <input type="hidden" id="backlogRowIndex" name="rowIndex" />
         <div class="modal-body">
-          <div class="section-caption">Informasi Backlog &amp; Equipment</div>
+          <div class="section-caption">Informasi Backlog & Equipment</div>
           <div class="form-grid-4">
             <div class="form-field"><label for="fieldDateFound">Date Found</label><input id="fieldDateFound" name="Date Found" type="date" /></div>
             <div class="form-field"><label for="fieldEvent">Event</label><select id="fieldEvent" name="Event"></select></div>
@@ -161,12 +179,13 @@
     </div>
   </div>
 
-<div class="modal-backdrop" id="apiConfigModal">
+  <!-- MODAL API CONFIG -->
+  <div class="modal-backdrop" id="apiConfigModal">
     <div class="modal-card">
-      <div class="modal-header">
+      <header class="modal-header">
         <h3><i class="bi bi-gear"></i> Konfigurasi Endpoint GAS</h3>
         <button type="button" class="modal-close" onclick="closeApiConfigModal()" aria-label="Tutup">&times;</button>
-      </div>
+      </header>
       <div class="modal-body">
         <div class="form-field">
           <label for="gasApiUrlInput">URL Web App Google Apps Script</label>
@@ -180,44 +199,8 @@
     </div>
   </div>
 
-  <div class="modal-backdrop" id="createMrFromBacklogModal" aria-hidden="true">
-    <div class="modal-card modal-xl" role="dialog" aria-modal="true" aria-labelledby="createMrFromBacklogModalTitle">
-      <header class="modal-header">
-        <h3 id="createMrFromBacklogModalTitle"><i class="bi bi-cart-plus"></i> Buat Material Request dari Backlog</h3>
-        <button type="button" class="modal-close" onclick="closeCreateMrFromBacklogModal()" aria-label="Tutup">&times;</button>
-      </header>
-      <form id="createMrFromBacklogForm" onsubmit="submitCreateMrFromBacklog(event)">
-        <input type="hidden" id="createMrFromBacklogRowIndex" name="rowIndex" />
-        <div class="modal-body">
-          <div class="section-caption">Informasi Material Request</div>
-          <div class="form-grid-4">
-            <div class="form-field"><label for="blMrNo">No Material Request <span class="required">*</span></label><input id="blMrNo" name="noMr" type="text" required /></div>
-            <div class="form-field"><label for="blMrDate">Date <span class="required">*</span></label><input id="blMrDate" name="date" type="date" required /></div>
-            <div class="form-field"><label for="blMrPic">PIC Request <span class="required">*</span></label><input id="blMrPic" name="picRequest" type="text" required /></div>
-            <div class="form-field"><label for="blMrCostCenter">Cost Center <span class="required">*</span></label><select id="blMrCostCenter" name="costCenter" required></select></div>
-            <div class="form-field"><label for="blMrPriority">Priorities <span class="required">*</span></label><select id="blMrPriority" name="priorities" required></select></div>
-            <div class="form-field"><label for="blMrEvent">Event <span class="required">*</span></label><select id="blMrEvent" name="event" required></select></div>
-          </div>
-          <div class="section-caption">Item Material (dari Sparepart Need Backlog)</div>
-          <div class="table-scroll" style="max-height: 300px;">
-            <table class="mr-table">
-              <thead>
-                <tr>
-                  <th>No</th><th>Material Code</th><th>Item Name</th><th>Item Size</th><th>Qty</th><th>Unit</th>
-                  <th>Condition</th><th>No PR</th><th>Qty Received</th><th>Remaining Qty</th><th>Status</th><th>Remarks</th>
-                </tr>
-              </thead>
-              <tbody id="blMrItemsBody"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-ghost" onclick="closeCreateMrFromBacklogModal()">Batal</button>
-          <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle"></i> Simpan Material Request</button>
-        </div>
-      </form>
-    </div>
-  </div>
+  <!-- ASSET PICKER POPUP -->
+  <div id="backlogAssetSuggestPopup" class="backlog-asset-suggest" role="listbox" aria-label="Pilih Fixed Asset"></div>
 
   <script src="../../shared/materialcode-cache.js"></script>
   <script src="app.js"></script>
