@@ -405,6 +405,7 @@ table.mr-table.pmh-grid {
 .pmh-grid .pmh-col-startExecution, .pmh-grid .pmh-col-finishExecution { min-width: 145px; }
 .pmh-grid .pmh-col-planHours, .pmh-grid .pmh-col-actualHours,
 .pmh-grid .pmh-col-downtimeHours { min-width: 95px; }
+.pmh-grid .pmh-col-status { min-width: 105px; text-align: center; }
 .pmh-grid tbody td { background: #fff; }
 .pmh-grid tbody tr:nth-child(even) td:not(.pmh-row-actions) { background: #f8fafc; }
 .pmh-grid tbody tr:nth-child(even) td.pmh-readonly { background: #f1f5f9; }
