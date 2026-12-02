@@ -537,15 +537,16 @@ function renderBacklogList() {
 
 function renderBacklogTable() {
   const tbody = document.getElementById("backlogTableBody");
+  const showAllButton = document.getElementById("btnShowAllRows");
   if (!filteredRecords.length) {
     tbody.innerHTML = `<tr><td colspan="15" class="empty-box">Belum ada data Backlog.</td></tr>`;
-    document.getElementById("btnShowAllRows").style.display = "none";
+    if (showAllButton) showAllButton.style.display = "none";
     return;
   }
 
   const truncated = !showAllRowsOverride && filteredRecords.length > INITIAL_RENDER_ROW_LIMIT;
   const rows = truncated ? filteredRecords.slice(0, INITIAL_RENDER_ROW_LIMIT) : filteredRecords;
-  document.getElementById("btnShowAllRows").style.display = truncated ? "inline-flex" : "none";
+  if (showAllButton) showAllButton.style.display = truncated ? "inline-flex" : "none";
   tbody.innerHTML = rows.map((record, index) => {
     const rowIndex = getRecordRowIndex(record, index);
     const values = [
