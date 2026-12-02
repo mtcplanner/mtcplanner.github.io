@@ -92,7 +92,7 @@
             <i class="bi bi-table"></i> Semua PM Histories
           </button>
           <button type="button" class="tab-btn" id="tabBtnDetail" onclick="switchView('detail')">
-            <i class="bi bi-card-text"></i> Detail PM History
+            <i class="bi bi-card-text"></i> Detail PM Histories
           </button>
         </div>
         <div class="detail-head-actions">
@@ -196,7 +196,7 @@
           <input type="search" id="masterEquipmentSearch" class="ctrl-input" placeholder="Cari di seluruh kolom..." oninput="filterMasterEquipmentRows(this.value)" />
           <span id="masterEquipmentSummary" class="text-muted">Memuat Master_Equipment...</span>
         </div>
-        <small class="text-muted">Mengedit data baris 3 ke bawah pada kolom B:Y. Sel yang berisi formula tidak dapat diedit.</small>
+        <small class="text-muted">Lokasi aktif: <strong id="masterEquipmentSheetLabel"></strong>. Nomor Equipment dipilih dari Fixed Asset; nama, serial, tipe, dan pabrikan terisi otomatis. Kolom I tanggal, J:Y angka, Z Measurement.</small>
         <div class="master-equipment-scroll">
           <table class="mr-table master-equipment-table">
             <thead id="masterEquipmentHead"></thead>

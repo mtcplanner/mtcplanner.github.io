@@ -65,6 +65,8 @@ let masterEquipmentColumnTypes = [];
 let masterEquipmentEdits = Object.create(null);
 let masterEquipmentPage = 0;
 let masterEquipmentSearch = "";
+let masterEquipmentSheet = "";
+let masterEquipmentLoadRequestId = 0;
 const MASTER_EQUIPMENT_PAGE_SIZE = 20;
 
 function getGasUrl() {
@@ -1044,36 +1046,55 @@ async function submitCalculateSchedule(event) {
 }
 
 async function openMasterEquipmentEditor() {
+  const sheetName = currentSheet;
+  const requestId = ++masterEquipmentLoadRequestId;
+  if (!sheetName) {
+    showToast("Pilih tab lokasi sebelum mengedit Master_Equipment.", "error");
+    return;
+  }
   masterEquipmentHeaders = [];
   masterEquipmentRows = [];
   masterEquipmentColumnTypes = [];
   masterEquipmentEdits = Object.create(null);
   masterEquipmentPage = 0;
   masterEquipmentSearch = "";
+  masterEquipmentSheet = sheetName;
   document.getElementById("masterEquipmentSearch").value = "";
   document.getElementById("masterEquipmentHead").innerHTML = "";
   document.getElementById("masterEquipmentBody").innerHTML =
-    '<tr><td class="empty-box" colspan="25">Memuat Master_Equipment...</td></tr>';
+    '<tr><td class="empty-box" colspan="26">Memuat Master_Equipment...</td></tr>';
+  document.getElementById("masterEquipmentSheetLabel").textContent = sheetName;
   document.getElementById("masterEquipmentModal").classList.add("active");
 
   try {
-    const response = await callGasApi({ action: "getMasterEquipment" });
+    const [response] = await Promise.all([
+      callGasApi({ action: "getMasterEquipment", sheet: sheetName }),
+      loadAssetCatalog()
+    ]);
+    if (requestId !== masterEquipmentLoadRequestId) return;
+    if (currentSheet !== sheetName || (response.sheet && response.sheet !== sheetName)) {
+      throw new Error("Tab lokasi berubah saat Master_Equipment sedang dimuat. Buka kembali editor.");
+    }
     if (!Array.isArray(response.headers) || !Array.isArray(response.rows) ||
         !Array.isArray(response.columnTypes) ||
-        response.headers.length !== 24 ||
-        response.columnTypes.length !== 24 ||
+        response.headers.length !== 25 ||
+        response.columnTypes.length !== 25 ||
         !response.rows.every(row => row && Number.isInteger(Number(row.rowIndex)) &&
-          Array.isArray(row.values) && row.values.length === 24 &&
-          Array.isArray(row.formulas) && row.formulas.length === 24)) {
+          Array.isArray(row.values) && row.values.length === 25 &&
+          Array.isArray(row.formulas) && row.formulas.length === 25)) {
       throw new Error("Respons Master_Equipment tidak valid.");
     }
     masterEquipmentHeaders = response.headers;
-    masterEquipmentRows = response.rows;
+    masterEquipmentRows = response.rows.filter(row =>
+      String(row.values[0] == null ? "" : row.values[0]).trim() === sheetName
+    );
     masterEquipmentColumnTypes = response.columnTypes;
     renderMasterEquipmentRows();
+    document.querySelector(".master-equipment-scroll").scrollLeft = 0;
   } catch (error) {
+    if (requestId !== masterEquipmentLoadRequestId) return;
     document.getElementById("masterEquipmentBody").innerHTML =
-      `<tr><td class="empty-box" colspan="25">${escapeHtml(error.message)}</td></tr>`;
+      `<tr><td class="empty-box" colspan="26">${escapeHtml(error.message)}</td></tr>`;
     document.getElementById("masterEquipmentSummary").textContent = "Gagal memuat data.";
     showToast(`Gagal memuat Master_Equipment: ${error.message}`, "error");
   }
@@ -1128,13 +1149,42 @@ function renderMasterEquipmentRows() {
         ? masterEquipmentEdits[key]
         : originalValue;
       const isFormula = Boolean(row.formulas[columnIndex]);
-      return `<td><input type="text" class="ctrl-input master-equipment-cell"
+      if (columnIndex === 2) {
+        const hasCurrentAsset = fixedAssetRecords.some(asset =>
+          String(asset.equipmentNo || "") === String(value || "")
+        );
+        const legacyOption = value && !hasCurrentAsset
+          ? `<option value="${escapeHtml(value)}" selected>${escapeHtml(value)} (tidak ada di katalog)</option>`
+          : "";
+        const assetOptions = fixedAssetRecords.map(asset => {
+          const equipmentNo = String(asset.equipmentNo || "");
+          const label = `${equipmentNo}${asset.equipmentName ? ` — ${asset.equipmentName}` : ""}`;
+          return `<option value="${escapeHtml(equipmentNo)}"${equipmentNo === String(value || "") ? " selected" : ""}>${escapeHtml(label)}</option>`;
+        }).join("");
+        return `<td><select class="ctrl-select master-equipment-cell master-equipment-asset"
+          data-row-index="${row.rowIndex}" data-column-index="${columnIndex}"
+          aria-label="Equipment No" ${isFormula || !fixedAssetRecords.length ? "disabled" : ""}
+          onchange="handleMasterEquipmentAssetSelection(event)">
+          <option value="">-- Pilih dari Fixed Asset --</option>${legacyOption}${assetOptions}
+        </select></td>`;
+      }
+
+      const locationCell = columnIndex === 0;
+      const linkedAssetCell = columnIndex >= 1 && columnIndex <= 5;
+      const isDate = columnIndex === 7;
+      const isNumber = columnIndex === 6 || (columnIndex >= 8 && columnIndex <= 23);
+      const inputType = isDate ? "date" : isNumber ? "number" : "text";
+      const compactNumber = columnIndex >= 8 && columnIndex <= 23;
+      const inputClass = `ctrl-input master-equipment-cell${compactNumber ? " master-equipment-number" : ""}`;
+      return `<td${compactNumber ? ' class="master-equipment-number-cell"' : ""}><input type="${inputType}" class="${inputClass}"
         data-row-index="${row.rowIndex}" data-column-index="${columnIndex}"
         value="${escapeHtml(value)}" aria-label="${escapeHtml(masterEquipmentHeaders[columnIndex] || `Kolom ${columnIndex + 1}`)}"
-        ${isFormula ? 'disabled title="Sel berisi formula dan tidak dapat diedit."' : ""}
+        ${isFormula || locationCell || linkedAssetCell ? 'disabled title="Diisi otomatis dari lokasi atau Fixed Asset."' : ""}
+        ${isNumber ? 'inputmode="decimal" step="any"' : ""}
+        ${isDate ? 'lang="id"' : ""}
         oninput="handleMasterEquipmentInput(event)" /></td>`;
     }).join("")}
-  </tr>`).join("") || `<tr><td class="empty-box" colspan="25">Tidak ada baris yang cocok.</td></tr>`;
+  </tr>`).join("") || `<tr><td class="empty-box" colspan="26">Tidak ada baris Master_Equipment untuk lokasi ${escapeHtml(masterEquipmentSheet)}.</td></tr>`;
 
   const dirtyCount = Object.keys(masterEquipmentEdits).length;
   document.getElementById("masterEquipmentSummary").textContent =
@@ -1144,6 +1194,43 @@ function renderMasterEquipmentRows() {
   document.getElementById("masterEquipmentPrev").disabled = masterEquipmentPage === 0;
   document.getElementById("masterEquipmentNext").disabled = masterEquipmentPage >= pageCount - 1;
   document.getElementById("masterEquipmentSave").disabled = dirtyCount === 0;
+}
+
+function setMasterEquipmentEdit(row, columnIndex, value) {
+  const key = `${row.rowIndex}:${columnIndex}`;
+  const originalValue = String(row.values[columnIndex] == null ? "" : row.values[columnIndex]);
+  const nextValue = String(value == null ? "" : value);
+  if (nextValue === originalValue) {
+    delete masterEquipmentEdits[key];
+  } else {
+    masterEquipmentEdits[key] = nextValue;
+  }
+}
+
+function handleMasterEquipmentAssetSelection(event) {
+  const input = event.target;
+  const row = masterEquipmentRows.find(item => Number(item.rowIndex) === Number(input.dataset.rowIndex));
+  const asset = fixedAssetRecords.find(item => String(item.equipmentNo || "") === input.value);
+  if (!row || !asset) {
+    renderMasterEquipmentRows();
+    return;
+  }
+  if (row.formulas.slice(1, 6).some(Boolean)) {
+    showToast("Equipment Name sampai Manufacture mengandung formula dan tidak dapat diganti.", "error");
+    renderMasterEquipmentRows();
+    return;
+  }
+
+  [
+    String(asset.equipmentName || ""),
+    String(asset.equipmentNo || ""),
+    String(asset.serialNo || ""),
+    String(asset.type || ""),
+    String(asset.manufacturer || "")
+  ].forEach((value, index) => {
+    setMasterEquipmentEdit(row, index + 1, value);
+  });
+  renderMasterEquipmentRows();
 }
 
 function handleMasterEquipmentInput(event) {
@@ -1184,6 +1271,7 @@ async function saveMasterEquipmentEdits() {
   try {
     const response = await callGasApi({
       action: "updateMasterEquipment",
+      sheet: masterEquipmentSheet,
       updates
     });
     if (!response || response.success !== true ||
