@@ -326,6 +326,11 @@ table.mr-table tbody td.wrap-cell {
   display: flex; align-items: center; gap: 8px;
 }
 .master-equipment-toolbar { justify-content: space-between; margin-bottom: 10px; }
+.master-equipment-toolbar-actions { display: flex; align-items: center; gap: 10px; }
+.master-equipment-remove {
+  margin-left: 4px; padding: 0 5px; border: 0; border-radius: 4px;
+  background: #fee2e2; color: #b91c1c; cursor: pointer;
+}
 .master-equipment-toolbar .ctrl-input { width: min(360px, 60%); }
 .master-equipment-scroll { max-height: 58vh; overflow: auto; border: 1px solid var(--border-color); }
 .master-equipment-table { width: max-content; min-width: 100%; table-layout: fixed; }
@@ -530,6 +535,7 @@ table.mr-table.pmh-grid {
   .pmh-grid-scroll { height: 100%; }
   .master-equipment-footer { justify-content: center; }
   .master-equipment-toolbar { align-items: flex-start; flex-direction: column; }
+  .master-equipment-toolbar-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
   .master-equipment-toolbar .ctrl-input { width: 100%; }
 }
 

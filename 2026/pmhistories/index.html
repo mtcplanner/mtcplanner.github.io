@@ -194,7 +194,12 @@
       <div class="modal-body">
         <div class="master-equipment-toolbar">
           <input type="search" id="masterEquipmentSearch" class="ctrl-input" placeholder="Cari di seluruh kolom..." oninput="filterMasterEquipmentRows(this.value)" />
-          <span id="masterEquipmentSummary" class="text-muted">Memuat Master_Equipment...</span>
+          <div class="master-equipment-toolbar-actions">
+            <span id="masterEquipmentSummary" class="text-muted">Memuat Master_Equipment...</span>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="addMasterEquipmentRow()">
+              <i class="bi bi-plus-lg"></i> Tambah Equipment
+            </button>
+          </div>
         </div>
         <small class="text-muted">Lokasi aktif: <strong id="masterEquipmentSheetLabel"></strong>. Nomor Equipment dipilih dari Fixed Asset; nama, serial, tipe, dan pabrikan terisi otomatis. Kolom I tanggal, J:Y angka, Z Measurement.</small>
         <div class="master-equipment-scroll">

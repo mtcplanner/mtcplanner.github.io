@@ -67,6 +67,7 @@ let masterEquipmentPage = 0;
 let masterEquipmentSearch = "";
 let masterEquipmentSheet = "";
 let masterEquipmentLoadRequestId = 0;
+let masterEquipmentDraftCounter = 0;
 const MASTER_EQUIPMENT_PAGE_SIZE = 20;
 
 function getGasUrl() {
@@ -1142,7 +1143,9 @@ function renderMasterEquipmentRows() {
     `<th>${escapeHtml(header || `Kolom ${index + 1}`)}</th>`
   ).join("")}</tr>`;
   body.innerHTML = pageRows.map(row => `<tr>
-    <td>${row.rowIndex}</td>
+    <td>${row.isNew
+      ? `Baru <button type="button" class="master-equipment-remove" aria-label="Batalkan baris baru" onclick="removeMasterEquipmentRow(${row.rowIndex})">&times;</button>`
+      : row.rowIndex}</td>
     ${row.values.map((originalValue, columnIndex) => {
       const key = `${row.rowIndex}:${columnIndex}`;
       const value = Object.prototype.hasOwnProperty.call(masterEquipmentEdits, key)
@@ -1187,13 +1190,48 @@ function renderMasterEquipmentRows() {
   </tr>`).join("") || `<tr><td class="empty-box" colspan="26">Tidak ada baris Master_Equipment untuk lokasi ${escapeHtml(masterEquipmentSheet)}.</td></tr>`;
 
   const dirtyCount = Object.keys(masterEquipmentEdits).length;
+  const newRowCount = masterEquipmentRows.filter(row => row.isNew).length;
   document.getElementById("masterEquipmentSummary").textContent =
-    `${matchingRows.length} baris cocok • ${dirtyCount} sel berubah`;
+    `${matchingRows.filter(row => !row.isNew).length} baris cocok • ${dirtyCount} sel berubah` +
+    (newRowCount ? ` • ${newRowCount} baris baru` : "");
   document.getElementById("masterEquipmentPageLabel").textContent =
     `${matchingRows.length ? start + 1 : 0}–${Math.min(start + MASTER_EQUIPMENT_PAGE_SIZE, matchingRows.length)} dari ${matchingRows.length}`;
   document.getElementById("masterEquipmentPrev").disabled = masterEquipmentPage === 0;
   document.getElementById("masterEquipmentNext").disabled = masterEquipmentPage >= pageCount - 1;
-  document.getElementById("masterEquipmentSave").disabled = dirtyCount === 0;
+  document.getElementById("masterEquipmentSave").disabled = dirtyCount === 0 && newRowCount === 0;
+}
+
+function addMasterEquipmentRow() {
+  if (!masterEquipmentHeaders.length || !masterEquipmentSheet) {
+    showToast("Tunggu sampai data Master_Equipment selesai dimuat.", "error");
+    return;
+  }
+  const row = {
+    rowIndex: -(++masterEquipmentDraftCounter),
+    values: Array(masterEquipmentHeaders.length).fill(""),
+    formulas: Array(masterEquipmentHeaders.length).fill(false),
+    isNew: true
+  };
+  row.values[0] = masterEquipmentSheet;
+  masterEquipmentRows.push(row);
+  masterEquipmentPage = Math.floor((masterEquipmentRows.length - 1) / MASTER_EQUIPMENT_PAGE_SIZE);
+  masterEquipmentSearch = "";
+  document.getElementById("masterEquipmentSearch").value = "";
+  renderMasterEquipmentRows();
+  const assetSelector = document.querySelector(
+    `.master-equipment-asset[data-row-index="${row.rowIndex}"]`
+  );
+  if (assetSelector) assetSelector.focus();
+}
+
+function removeMasterEquipmentRow(rowIndex) {
+  const row = masterEquipmentRows.find(item => item.rowIndex === rowIndex && item.isNew);
+  if (!row) return;
+  masterEquipmentRows = masterEquipmentRows.filter(item => item !== row);
+  Object.keys(masterEquipmentEdits).forEach(key => {
+    if (key.indexOf(`${rowIndex}:`) === 0) delete masterEquipmentEdits[key];
+  });
+  renderMasterEquipmentRows();
 }
 
 function setMasterEquipmentEdit(row, columnIndex, value) {
@@ -1247,45 +1285,78 @@ function handleMasterEquipmentInput(event) {
   } else {
     masterEquipmentEdits[key] = input.value;
   }
+  const matchingRows = masterEquipmentRows.filter(item => !masterEquipmentSearch ||
+    item.values.some(value => String(value || "").toLowerCase().includes(masterEquipmentSearch))
+  );
   const dirtyCount = Object.keys(masterEquipmentEdits).length;
+  const newRowCount = masterEquipmentRows.filter(item => item.isNew).length;
   document.getElementById("masterEquipmentSummary").textContent =
-    `${masterEquipmentRows.filter(item => !masterEquipmentSearch ||
-      item.values.some(value => String(value || "").toLowerCase().includes(masterEquipmentSearch))
-    ).length} baris cocok • ${dirtyCount} sel berubah`;
-  document.getElementById("masterEquipmentSave").disabled = dirtyCount === 0;
+    `${matchingRows.filter(item => !item.isNew).length} baris cocok • ${dirtyCount} sel berubah` +
+    (newRowCount ? ` • ${newRowCount} baris baru` : "");
+  document.getElementById("masterEquipmentSave").disabled = dirtyCount === 0 && newRowCount === 0;
 }
 
 async function saveMasterEquipmentEdits() {
   const updates = Object.keys(masterEquipmentEdits).map(key => {
     const [rowIndex, columnIndex] = key.split(":").map(Number);
+    if (rowIndex < 0) return null;
     return {
       rowIndex,
       columnIndex,
       valueType: masterEquipmentColumnTypes[columnIndex] || "text",
       value: masterEquipmentEdits[key]
     };
+  }).filter(Boolean);
+  const newRows = masterEquipmentRows.filter(row => row.isNew).map(row => {
+    const values = row.values.slice();
+    Object.keys(masterEquipmentEdits).forEach(key => {
+      const [rowIndex, columnIndex] = key.split(":").map(Number);
+      if (rowIndex === row.rowIndex) values[columnIndex] = masterEquipmentEdits[key];
+    });
+    return { clientId: row.rowIndex, values };
   });
-  if (!updates.length) return;
+  if (newRows.some(row => !String(row.values[1] || "").trim() || !String(row.values[2] || "").trim())) {
+    showToast("Pilih Equipment dari Fixed Asset untuk setiap baris baru.", "error");
+    return;
+  }
+  if (!updates.length && !newRows.length) return;
 
   showSaveLoading("Menyimpan Master_Equipment");
   try {
     const response = await callGasApi({
       action: "updateMasterEquipment",
       sheet: masterEquipmentSheet,
-      updates
+      updates,
+      newRows
     });
     if (!response || response.success !== true ||
-        Number(response.updatedCount) !== updates.length) {
+        Number(response.updatedCount) !== updates.length ||
+        (newRows.length && (
+          Number(response.createdCount) !== newRows.length ||
+          !Array.isArray(response.createdRows) ||
+          response.createdRows.length !== newRows.length
+        ))) {
       throw new Error(response && response.message || "Respons penyimpanan Master_Equipment tidak valid.");
     }
     updates.forEach(update => {
       const row = masterEquipmentRows.find(item => Number(item.rowIndex) === update.rowIndex);
       if (row) row.values[update.columnIndex] = update.value;
     });
+    (response.createdRows || []).forEach(created => {
+      const row = masterEquipmentRows.find(item => item.isNew && item.rowIndex === created.clientId);
+      if (row) {
+        row.rowIndex = Number(created.rowIndex);
+        row.isNew = false;
+        row.values = newRows.find(item => item.clientId === created.clientId).values;
+      }
+    });
     masterEquipmentEdits = Object.create(null);
     renderMasterEquipmentRows();
     Swal.close();
-    showToast(`${updates.length} sel Master_Equipment berhasil disimpan.`, "success");
+    showToast(
+      `${updates.length} sel diperbarui dan ${newRows.length} equipment ditambahkan.`,
+      "success"
+    );
   } catch (error) {
     Swal.close();
     showToast(`Gagal menyimpan Master_Equipment: ${error.message}`, "error");
