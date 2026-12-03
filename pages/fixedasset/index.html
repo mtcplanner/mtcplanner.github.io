@@ -55,61 +55,85 @@
     </section>
 
     <main class="fixedasset-content">
-      <section class="mr-detail-panel fixedasset-panel">
+      <aside class="mr-list-panel fixedasset-list-panel">
         <div class="panel-head">
-          <span><i class="bi bi-hdd-stack"></i> Daftar Fixed Asset</span>
-          <span class="badge-count" id="visibleAssetCount">0</span>
+          <span><i class="bi bi-hdd-stack"></i> Daftar Equipment</span>
+          <span class="badge-count" id="assetSidebarCount">0</span>
+        </div>
+        <div class="mr-list-scroll" id="fixedAssetList">
+          <div class="empty-box">Memuat daftar asset...</div>
+        </div>
+      </aside>
+
+      <section class="mr-detail-panel fixedasset-panel">
+        <div class="panel-head detail-head">
+          <div class="tab-switch" role="tablist" aria-label="Tampilan Fixed Asset">
+            <button type="button" class="tab-btn active" id="tabBtnAllAssets" role="tab" aria-selected="true" aria-controls="viewAllAssets" onclick="switchFixedAssetView('all')">
+              <i class="bi bi-table"></i> List Semua
+            </button>
+            <button type="button" class="tab-btn" id="tabBtnAssetDetail" role="tab" aria-selected="false" aria-controls="viewAssetDetail" onclick="switchFixedAssetView('detail')">
+              <i class="bi bi-card-checklist"></i> Detail
+            </button>
+          </div>
+          <div class="active-mr-label" id="activeAssetInfo">Semua Fixed Asset</div>
         </div>
 
-        <section class="fixedasset-create-panel" id="createAssetPanel" hidden>
-          <form id="createAssetForm" onsubmit="submitCreateAsset(event)">
-            <div class="fixedasset-create-heading">
-              <strong>Tambah Fixed Asset</strong>
-              <button type="button" class="btn btn-ghost btn-sm" onclick="toggleCreateAssetForm(false)" aria-label="Tutup form tambah aset">
-                <i class="bi bi-x-lg"></i>
-              </button>
-            </div>
-            <div class="fixedasset-form-grid">
-              <div class="form-field"><label for="newEquipmentNo">Equipment No *</label><input id="newEquipmentNo" name="equipmentNo" class="ctrl-input" type="text" required /></div>
-              <div class="form-field"><label for="newEquipmentName">Equipment Name *</label><input id="newEquipmentName" name="equipmentName" class="ctrl-input" type="text" required /></div>
-              <div class="form-field"><label for="newType">Type</label><input id="newType" name="type" class="ctrl-input" type="text" /></div>
-              <div class="form-field"><label for="newSerialNo">Serial No</label><input id="newSerialNo" name="serialNo" class="ctrl-input" type="text" /></div>
-              <div class="form-field"><label for="newManufacturer">Manufacture</label><input id="newManufacturer" name="manufacturer" class="ctrl-input" type="text" /></div>
-              <div class="form-field"><label for="newHm">HM</label><input id="newHm" name="hm" class="ctrl-input" type="number" min="0" step="any" /></div>
-              <div class="form-field"><label for="newLastServiceDate">Last Service Date</label><input id="newLastServiceDate" name="lastServiceDate" class="ctrl-input" type="date" /></div>
-              <div class="form-field"><label for="newLastOverhaulDate">Last Overhaul Date</label><input id="newLastOverhaulDate" name="lastOverhaulDate" class="ctrl-input" type="date" /></div>
-            </div>
-            <div class="fixedasset-form-actions">
-              <button type="button" class="btn btn-ghost" onclick="toggleCreateAssetForm(false)">Batal</button>
-              <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle"></i> Simpan Aset</button>
-            </div>
-          </form>
-        </section>
+        <div class="view-section active" id="viewAllAssets" role="tabpanel" aria-labelledby="tabBtnAllAssets">
+          <section class="fixedasset-create-panel" id="createAssetPanel" hidden>
+            <form id="createAssetForm" onsubmit="submitCreateAsset(event)">
+              <div class="fixedasset-create-heading">
+                <strong><i class="bi bi-plus-circle"></i> Tambah Fixed Asset</strong>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="toggleCreateAssetForm(false)" aria-label="Tutup form tambah aset">
+                  <i class="bi bi-x-lg"></i>
+                </button>
+              </div>
+              <div class="fixedasset-form-grid">
+                <div class="form-field"><label for="newEquipmentNo">Equipment No *</label><input id="newEquipmentNo" name="equipmentNo" class="ctrl-input" type="text" required /></div>
+                <div class="form-field"><label for="newEquipmentName">Equipment Name *</label><input id="newEquipmentName" name="equipmentName" class="ctrl-input" type="text" required /></div>
+                <div class="form-field"><label for="newType">Type</label><input id="newType" name="type" class="ctrl-input" type="text" /></div>
+                <div class="form-field"><label for="newSerialNo">Serial No</label><input id="newSerialNo" name="serialNo" class="ctrl-input" type="text" /></div>
+                <div class="form-field"><label for="newManufacturer">Manufacture</label><input id="newManufacturer" name="manufacturer" class="ctrl-input" type="text" /></div>
+                <div class="form-field"><label for="newHm">HM</label><input id="newHm" name="hm" class="ctrl-input" type="number" min="0" step="any" /></div>
+                <div class="form-field"><label for="newLastServiceDate">Last Service Date</label><input id="newLastServiceDate" name="lastServiceDate" class="ctrl-input" type="date" /></div>
+                <div class="form-field"><label for="newLastOverhaulDate">Last Overhaul Date</label><input id="newLastOverhaulDate" name="lastOverhaulDate" class="ctrl-input" type="date" /></div>
+              </div>
+              <div class="fixedasset-form-actions">
+                <button type="button" class="btn btn-ghost" onclick="toggleCreateAssetForm(false)">Batal</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle"></i> Simpan Aset</button>
+              </div>
+            </form>
+          </section>
 
-        <div class="fixedasset-table-scroll">
-          <table class="mr-table fixedasset-table">
-            <thead>
-              <tr>
-                <th>No</th>
-                <th>Equipment No</th>
-                <th>Equipment Name</th>
-                <th>Type</th>
-                <th>Serial No</th>
-                <th>Manufacture</th>
-                <th>HM</th>
-                <th>Last Service Date</th>
-                <th>Last Overhaul Date</th>
-                <th class="fixedasset-action-heading">Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="fixedAssetTableBody">
-              <tr><td colspan="10" class="empty-box">Memuat data Fixed Asset...</td></tr>
-            </tbody>
-          </table>
+          <div class="fixedasset-table-scroll">
+            <table class="mr-table fixedasset-table">
+              <thead>
+                <tr>
+                  <th>No</th>
+                  <th>Equipment No</th>
+                  <th>Equipment Name</th>
+                  <th>Type</th>
+                  <th>Serial No</th>
+                  <th>Manufacture</th>
+                  <th>HM</th>
+                  <th>Last Service Date</th>
+                  <th>Last Overhaul Date</th>
+                </tr>
+              </thead>
+              <tbody id="fixedAssetTableBody">
+                <tr><td colspan="9" class="empty-box">Memuat data Fixed Asset...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <button type="button" class="btn btn-ghost fixedasset-show-more" id="btnShowAllAssets" onclick="showAllAssets()" hidden>
+            Tampilkan semua aset
+          </button>
         </div>
-        <button type="button" class="btn btn-ghost fixedasset-show-more" id="btnShowAllAssets" onclick="showAllAssets()" hidden>
-          Tampilkan semua aset
-        </button>
+
+        <div class="view-section" id="viewAssetDetail" role="tabpanel" aria-labelledby="tabBtnAssetDetail">
+          <div class="fixedasset-detail-scroll" id="fixedAssetDetailBody">
+            <div class="empty-box">Pilih equipment pada panel kiri untuk melihat detailnya.</div>
+          </div>
+        </div>
       </section>
     </main>
   </div>

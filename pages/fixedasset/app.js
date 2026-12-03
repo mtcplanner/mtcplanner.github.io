@@ -12,9 +12,83 @@ const FIXED_ASSET_FIELDS = [
   "lastServiceDate",
   "lastOverhaulDate"
 ];
+const FIXED_ASSET_FIELD_HEADERS = {
+  equipmentNo: "Equipment No",
+  equipmentName: "Equipment Name",
+  type: "Type",
+  serialNo: "Serial No",
+  manufacturer: "Manufacture",
+  hm: "HM",
+  lastServiceDate: "Last Service Date",
+  lastOverhaulDate: "Last Overhaul Date"
+};
+const FIXED_ASSET_TEXT_HEADERS = new Set([
+  "Equipment No",
+  "Equipment Name",
+  "Type",
+  "Serial No",
+  "Manufacture"
+]);
+const FIXED_ASSET_EDITABLE_HEADERS = new Set([
+  ...Object.values(FIXED_ASSET_FIELD_HEADERS),
+  "Date Of Asset Purchase"
+]);
+const FIXED_ASSET_DETAIL_CATEGORIES = [
+  {
+    id: "asset",
+    title: "Informasi Aset",
+    icon: "bi-info-circle",
+    headers: [
+      "Equipment No", "Equipment Name", "Type", "Serial No", "Manufacture", "HM",
+      "Last Service Date", "Last Overhaul Date", "Date Of Asset Purchase"
+    ]
+  },
+  {
+    id: "hours",
+    title: "Jam Operasional",
+    icon: "bi-clock-history",
+    headers: ["Calendar Hrs (CT)", "Standby Hrs (SB)", "Sched PM Hrs", "Unsched DT Hrs"]
+  },
+  {
+    id: "reliability",
+    title: "Availability & Reliability",
+    icon: "bi-speedometer2",
+    headers: [
+      "Freq PM", "Freq Unsched BD", "PA (%)", "MA (%)", "UoA (%)", "EU (%)",
+      "MTBF (Jam)", "MTTR (Jam)", "MTBS (Jam)"
+    ]
+  },
+  {
+    id: "performance",
+    title: "PM, WO & Breakdown Performance",
+    icon: "bi-graph-up-arrow",
+    headers: [
+      "PM Comp (%)", "WO Comp (%)", "Planned Ratio (%)", "Repeat BD (%)",
+      "PM On-Time", "PM Total", "WO Sched Done", "WO Sched Total", "Repeat BD Count"
+    ]
+  },
+  {
+    id: "resources",
+    title: "Maintenance Manpower",
+    icon: "bi-people",
+    headers: ["Planned MH", "Unplanned MH"]
+  },
+  {
+    id: "cost",
+    title: "Cost, Production & Parts",
+    icon: "bi-currency-dollar",
+    headers: [
+      "Cost / HM ($)", "Cost / BCM ($)", "Parts Fill Rate (%)",
+      "Maint Cost (USD)", "Produksi (BCM)", "Parts Fulfilled", "Parts Requested"
+    ]
+  }
+];
+const EXPECTED_FIXED_ASSET_SHEET_FIELD_COUNT = 40;
 
 let fixedAssetRecords = [];
 let filteredAssetRecords = [];
+let selectedFixedAssetKey = "";
+let currentFixedAssetView = "all";
 let editingAssetRowIndex = null;
 let showAllAssetRows = false;
 let legacyFixedAssetUpdatedAt = 0;
@@ -160,13 +234,16 @@ function setSyncStatus(text) {
 async function loadFixedAssets(forceRefresh = false, silentBackground = false) {
   const body = document.getElementById("fixedAssetTableBody");
   if (!silentBackground && !fixedAssetRecords.length) {
-    body.innerHTML = '<tr><td colspan="10" class="fixedasset-loading-cell">Memuat data Fixed Asset...</td></tr>';
+    body.innerHTML = '<tr><td colspan="9" class="fixedasset-loading-cell">Memuat data Fixed Asset...</td></tr>';
   }
   if (silentBackground) setSyncStatus("Menyinkronkan data terbaru...");
 
   try {
+    const needsDetailRefresh = fixedAssetRecords.some(record =>
+      !hasFixedAssetSheetFields(record)
+    );
     const snapshot = await MTCFixedAssetCatalogCache.loadCatalog({
-      forceRefresh: Boolean(forceRefresh),
+      forceRefresh: Boolean(forceRefresh || needsDetailRefresh),
       fallbackRecords: fixedAssetRecords,
       fallbackUpdatedAt: legacyFixedAssetUpdatedAt
     });
@@ -192,7 +269,9 @@ async function loadFixedAssets(forceRefresh = false, silentBackground = false) {
       showToast(`Cache tetap ditampilkan, tetapi sinkronisasi gagal: ${error.message}`, "error", "Sinkronisasi Gagal");
     } else {
       const message = escapeHtml(error.message);
-      body.innerHTML = `<tr><td colspan="10" class="fixedasset-empty-cell">${message}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="9" class="fixedasset-empty-cell">${message}</td></tr>`;
+      renderAssetList();
+      updateAssetSummary();
       setSyncStatus("Belum tersambung");
       showToast(error.message, "error", "Koneksi Gagal");
     }
@@ -219,9 +298,289 @@ function applyAssetFilters() {
       String(record[field] == null ? "" : record[field]).toLocaleLowerCase("id").includes(query)
     );
   });
+  if (!filteredAssetRecords.some(record => getFixedAssetKey(record) === selectedFixedAssetKey)) {
+    selectedFixedAssetKey = filteredAssetRecords.length ? getFixedAssetKey(filteredAssetRecords[0]) : "";
+  }
+  if (!filteredAssetRecords.some(record =>
+    getFixedAssetKey(record) === selectedFixedAssetKey && Number(record.rowIndex) === Number(editingAssetRowIndex)
+  )) editingAssetRowIndex = null;
   showAllAssetRows = false;
   renderFixedAssetTable();
+  renderAssetList();
   updateAssetSummary();
+  if (currentFixedAssetView === "detail") renderFixedAssetDetail();
+}
+
+function getFixedAssetKey(record) {
+  const rowIndex = String(record.rowIndex == null ? "" : record.rowIndex).trim();
+  return rowIndex && Number.isFinite(Number(rowIndex))
+    ? `row:${rowIndex}`
+    : `equipment:${String(record.equipmentNo || "").trim()}`;
+}
+
+function renderAssetList() {
+  const container = document.getElementById("fixedAssetList");
+  if (!container) return;
+  document.getElementById("assetSidebarCount").textContent = String(filteredAssetRecords.length);
+  if (!filteredAssetRecords.length) {
+    container.innerHTML = '<div class="empty-box">Tidak ada equipment yang cocok.</div>';
+    return;
+  }
+
+  container.innerHTML = filteredAssetRecords.map(record => {
+    const key = getFixedAssetKey(record);
+    const active = key === selectedFixedAssetKey;
+    const type = String(record.type || "").trim();
+    const hm = record.hm === "" || record.hm == null ? "-" : String(record.hm);
+    return `
+      <button type="button" class="mr-card-item fixedasset-asset-card ${active ? "active" : ""}"
+        data-asset-key="${escapeHtml(key)}" aria-pressed="${active}"
+        onclick="selectFixedAssetByKey(this.dataset.assetKey)">
+        <div class="mr-card-top">
+          <span class="code-mono">${escapeHtml(record.equipmentNo || "-")}</span>
+          ${type ? `<span class="pill-badge pill-info">${escapeHtml(type)}</span>` : ""}
+        </div>
+        <div class="mr-eq">${escapeHtml(record.equipmentName || "Tanpa Nama")}</div>
+        <div class="mr-sub">Serial: ${escapeHtml(record.serialNo || "-")} • HM: ${escapeHtml(hm)}</div>
+      </button>
+    `;
+  }).join("");
+}
+
+function selectFixedAssetByKey(key) {
+  const record = filteredAssetRecords.find(item => getFixedAssetKey(item) === String(key));
+  if (!record) return;
+  if (getFixedAssetKey(record) !== selectedFixedAssetKey) editingAssetRowIndex = null;
+  selectedFixedAssetKey = getFixedAssetKey(record);
+  renderAssetList();
+  switchFixedAssetView("detail");
+}
+
+function switchFixedAssetView(view) {
+  const showAll = view === "all";
+  currentFixedAssetView = showAll ? "all" : "detail";
+  document.getElementById("tabBtnAllAssets").classList.toggle("active", showAll);
+  document.getElementById("tabBtnAssetDetail").classList.toggle("active", !showAll);
+  document.getElementById("tabBtnAllAssets").setAttribute("aria-selected", String(showAll));
+  document.getElementById("tabBtnAssetDetail").setAttribute("aria-selected", String(!showAll));
+  document.getElementById("viewAllAssets").classList.toggle("active", showAll);
+  document.getElementById("viewAssetDetail").classList.toggle("active", !showAll);
+  if (showAll) {
+    const tableScroll = document.querySelector(".fixedasset-table-scroll");
+    if (tableScroll) tableScroll.scrollLeft = 0;
+  }
+  document.getElementById("activeAssetInfo").textContent = showAll
+    ? "Semua Fixed Asset"
+    : getSelectedFixedAsset()
+      ? `Detail Aset: ${getSelectedFixedAsset().equipmentNo || getSelectedFixedAsset().equipmentName || "-"}`
+      : "Detail Fixed Asset";
+  if (!showAll) renderFixedAssetDetail();
+}
+
+function getSelectedFixedAsset() {
+  return filteredAssetRecords.find(record => getFixedAssetKey(record) === selectedFixedAssetKey) || null;
+}
+
+function renderFixedAssetDetail() {
+  const container = document.getElementById("fixedAssetDetailBody");
+  if (!container) return;
+  const record = getSelectedFixedAsset();
+  if (!record) {
+    document.getElementById("activeAssetInfo").textContent = "Detail Fixed Asset";
+    container.innerHTML = '<div class="empty-box">Pilih equipment pada panel kiri untuk melihat detailnya.</div>';
+    return;
+  }
+  document.getElementById("activeAssetInfo").textContent =
+    `Detail Aset: ${record.equipmentNo || record.equipmentName || "-"}`;
+
+  const canEdit = Number.isInteger(Number(record.rowIndex)) && Number(record.rowIndex) >= 2;
+  const hasCompleteSheetData = hasCompleteFixedAssetSheetData(record);
+  const hasCompleteSheetFields = hasFixedAssetSheetFields(record);
+  const fields = getFixedAssetDetailFields(record);
+  if (Number(record.rowIndex) === Number(editingAssetRowIndex)) {
+    container.innerHTML = renderFixedAssetDetailEditor(record, fields);
+    return;
+  }
+  container.innerHTML = `
+    <div class="doc-summary-box">
+      <div>
+        <div class="fixedasset-detail-title">${escapeHtml(record.equipmentName || "Fixed Asset")}</div>
+        <div class="fixedasset-detail-subtitle">
+          <span class="code-mono">${escapeHtml(record.equipmentNo || "-")}</span>
+          ${record.type ? `<span class="pill-badge pill-info">${escapeHtml(record.type)}</span>` : ""}
+        </div>
+      </div>
+      <div class="fixedasset-detail-actions">
+        <button type="button" class="btn btn-primary btn-sm" onclick="editSelectedFixedAsset()" ${canEdit && hasCompleteSheetFields ? "" : "disabled"}>
+          <i class="bi bi-pencil-square"></i> Edit
+        </button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="deleteSelectedFixedAsset()" ${canEdit ? "" : "disabled"}>
+          <i class="bi bi-trash3"></i> Hapus
+        </button>
+      </div>
+    </div>
+    ${hasCompleteSheetData && hasCompleteSheetFields ? "" : `<div class="fixedasset-api-warning" role="status">${hasCompleteSheetData ? "API mengirim semua kolom, tetapi belum mengonfirmasi dukungan penyimpanan detail." : "API belum mengirim semua 40 kolom List_Asset."} Deploy ulang GAS Fixed Asset agar edit lengkap aktif.</div>`}
+    ${renderFixedAssetDetailCategories(fields, false)}
+  `;
+}
+
+function hasFixedAssetSheetFields(record) {
+  return hasCompleteFixedAssetSheetData(record) && record.sheetEditSupported === true;
+}
+
+function hasCompleteFixedAssetSheetData(record) {
+  return Boolean(record.sheetFields && typeof record.sheetFields === "object" &&
+    Object.keys(record.sheetFields).length >= EXPECTED_FIXED_ASSET_SHEET_FIELD_COUNT);
+}
+
+function getFixedAssetDetailFields(record) {
+  if (record.sheetFields && typeof record.sheetFields === "object" && Object.keys(record.sheetFields).length) {
+    return Object.entries(record.sheetFields).map(([header, value]) => ({
+      header,
+      value,
+      displayValue: record.sheetDisplays && Object.prototype.hasOwnProperty.call(record.sheetDisplays, header)
+        ? record.sheetDisplays[header]
+        : value,
+      type: record.sheetFieldTypes && record.sheetFieldTypes[header]
+        ? record.sheetFieldTypes[header]
+        : inferFixedAssetFieldType(header, value),
+      editable: FIXED_ASSET_EDITABLE_HEADERS.has(header)
+    }));
+  }
+  return FIXED_ASSET_FIELDS.map(field => {
+    const header = FIXED_ASSET_FIELD_HEADERS[field];
+    return {
+      header,
+      value: record[field],
+      displayValue: field === "lastServiceDate" || field === "lastOverhaulDate"
+        ? formatDisplayDate(record[field])
+        : record[field],
+      type: inferFixedAssetFieldType(header, record[field]),
+      editable: FIXED_ASSET_EDITABLE_HEADERS.has(header)
+    };
+  });
+}
+
+function inferFixedAssetFieldType(header, value) {
+  if (/date/i.test(header)) return "date";
+  if (FIXED_ASSET_TEXT_HEADERS.has(header)) return "text";
+  if (value !== "" && value != null && Number.isFinite(Number(value))) return "number";
+  if (header === "HM") return "number";
+  return "text";
+}
+
+function renderFixedAssetDetailEditor(record, fields) {
+  const canEdit = Number.isInteger(Number(record.rowIndex)) && Number(record.rowIndex) >= 2;
+  return `
+    <form id="fixedAssetDetailEditForm" onsubmit="saveSelectedAssetEdit(event)">
+      <div class="doc-summary-box">
+        <div>
+          <div class="fixedasset-detail-title">Edit ${escapeHtml(record.equipmentName || "Fixed Asset")}</div>
+          <div class="fixedasset-detail-subtitle">
+            <span class="code-mono">${escapeHtml(record.equipmentNo || "-")}</span>
+            <span class="fixedasset-edit-hint">Data aset dapat diedit · metrik rumus hanya baca</span>
+          </div>
+        </div>
+        <div class="fixedasset-detail-actions">
+          <button type="submit" class="btn btn-primary btn-sm" ${canEdit ? "" : "disabled"}>
+            <i class="bi bi-check2"></i> Simpan
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="cancelInlineAssetEdit()">Batal</button>
+        </div>
+      </div>
+      ${renderFixedAssetDetailCategories(fields, true)}
+    </form>
+  `;
+}
+
+function renderFixedAssetDetailCategories(fields, editing) {
+  const fieldMap = new Map(fields.map(field => [field.header, field]));
+  const renderedHeaders = new Set();
+  const categories = FIXED_ASSET_DETAIL_CATEGORIES.map(category => ({
+    ...category,
+    fields: category.headers
+      .map(header => fieldMap.get(header))
+      .filter(Boolean)
+  })).filter(category => category.fields.length);
+  categories.forEach(category => category.fields.forEach(field => renderedHeaders.add(field.header)));
+
+  const ungroupedFields = fields.filter(field => !renderedHeaders.has(field.header));
+  if (ungroupedFields.length) {
+    categories.push({
+      id: "other",
+      title: "Informasi Lainnya",
+      icon: "bi-list-ul",
+      fields: ungroupedFields
+    });
+  }
+
+  return categories.map(category => `
+    <section class="fixedasset-category fixedasset-category--${category.id}">
+      <header class="fixedasset-category-heading">
+        <div class="fixedasset-category-title">
+          <i class="bi ${category.icon}"></i>
+          <h3>${escapeHtml(category.title)}</h3>
+        </div>
+        <span>${category.fields.length} field</span>
+      </header>
+      <div class="doc-meta-grid fixedasset-meta-grid fixedasset-category-grid">
+        ${category.fields.map(field => renderFixedAssetDetailField(field, editing)).join("")}
+      </div>
+    </section>
+  `).join("");
+}
+
+function renderFixedAssetDetailField(field, editing) {
+  const { header, value, displayValue, type } = field;
+  if (editing && field.editable) {
+    const isPercent = type === "number" && /\(%\)/i.test(header);
+    let inputValue = value == null ? "" : String(value);
+    if (type === "date") inputValue = toIsoDate(value);
+    if (isPercent && inputValue !== "") inputValue = String(Number(inputValue) * 100);
+    const inputType = type === "date" ? "date" : type === "number" ? "number" : "text";
+    const step = type === "number" ? ' step="any"' : "";
+    return `
+      <label class="meta-item fixedasset-edit-field">
+        <span>${escapeHtml(header)}</span>
+        <input class="ctrl-input" type="${inputType}"${step}
+          data-sheet-field="${escapeHtml(header)}" data-field-type="${type}"
+          ${isPercent ? 'data-scale="percent"' : ""}
+          value="${escapeHtml(inputValue)}" aria-label="${escapeHtml(header)}" />
+      </label>
+    `;
+  }
+
+  const text = displayValue === "" || displayValue == null ? "-" : String(displayValue);
+  const formatted = header === "Equipment No"
+    ? `<span class="code-mono">${escapeHtml(text)}</span>`
+    : escapeHtml(text);
+  const readOnlyHint = editing && !field.editable
+    ? '<small class="fixedasset-readonly-note"><i class="bi bi-lock"></i> Rumus Excel · hanya baca</small>'
+    : "";
+  return `<div class="meta-item fixedasset-metric-card"><span>${escapeHtml(header)}</span><strong>${formatted}</strong>${readOnlyHint}</div>`;
+}
+
+function editSelectedFixedAsset() {
+  const record = getSelectedFixedAsset();
+  if (!record) return;
+  if (!hasFixedAssetSheetFields(record)) {
+    const message = hasCompleteFixedAssetSheetData(record)
+      ? "GAS Fixed Asset belum mendukung penyimpanan semua kolom detail."
+      : "Deployment GAS Fixed Asset belum mengirim semua kolom List_Asset.";
+    showToast(message, "error", "Perbarui GAS");
+    return;
+  }
+  if (!Number.isInteger(Number(record.rowIndex)) || Number(record.rowIndex) < 2) {
+    showToast("Data cache belum memiliki nomor baris untuk diedit.", "error", "Data Aset Belum Lengkap");
+    return;
+  }
+  editingAssetRowIndex = Number(record.rowIndex);
+  renderFixedAssetDetail();
+}
+
+function deleteSelectedFixedAsset() {
+  const record = getSelectedFixedAsset();
+  if (record) deleteFixedAsset(Number(record.rowIndex));
 }
 
 function updateAssetSummary() {
@@ -230,7 +589,6 @@ function updateAssetSummary() {
   document.getElementById("assetCount").textContent = String(fixedAssetRecords.length);
   document.getElementById("assetTypeCount").textContent = String(types.size);
   document.getElementById("assetMissingSerialCount").textContent = String(missingSerial);
-  document.getElementById("visibleAssetCount").textContent = String(filteredAssetRecords.length);
 }
 
 function renderFixedAssetTable() {
@@ -240,72 +598,25 @@ function renderFixedAssetTable() {
   document.getElementById("btnShowAllAssets").hidden = filteredAssetRecords.length <= limit;
 
   if (!records.length) {
-    body.innerHTML = '<tr><td colspan="10" class="fixedasset-empty-cell">Tidak ada data aset yang cocok.</td></tr>';
+    body.innerHTML = '<tr><td colspan="9" class="fixedasset-empty-cell">Tidak ada data aset yang cocok.</td></tr>';
     return;
   }
-  body.innerHTML = records.map((record, index) => {
-    const rowIndex = Number(record.rowIndex);
-    return editingAssetRowIndex === rowIndex
-      ? renderEditingAssetRow(record, index)
-      : renderAssetRow(record, index);
-  }).join("");
+  body.innerHTML = records.map(renderAssetRow).join("");
 }
 
 function renderAssetRow(record, index) {
-  const rowIndex = Number(record.rowIndex);
-  const canEdit = Number.isInteger(rowIndex) && rowIndex >= 2;
+  const assetKey = getFixedAssetKey(record);
   return `
-    <tr data-row-index="${rowIndex}">
+    <tr data-asset-key="${escapeHtml(assetKey)}" class="clickable-row ${assetKey === selectedFixedAssetKey ? "fixedasset-selected-row" : ""}">
       <td>${index + 1}</td>
-      <td>${escapeHtml(record.equipmentNo)}</td>
-      <td>${escapeHtml(record.equipmentName)}</td>
-      <td>${escapeHtml(record.type)}</td>
+      <td><span class="code-mono">${escapeHtml(record.equipmentNo)}</span></td>
+      <td><strong>${escapeHtml(record.equipmentName)}</strong></td>
+      <td><span class="pill-badge pill-info">${escapeHtml(record.type || "-")}</span></td>
       <td>${escapeHtml(record.serialNo)}</td>
       <td>${escapeHtml(record.manufacturer)}</td>
-      <td>${escapeHtml(record.hm)}</td>
+      <td class="fixedasset-number-cell">${escapeHtml(record.hm)}</td>
       <td>${escapeHtml(formatDisplayDate(record.lastServiceDate))}</td>
       <td>${escapeHtml(formatDisplayDate(record.lastOverhaulDate))}</td>
-      <td class="fixedasset-actions-cell">
-        <div class="fixedasset-row-actions">
-          <button type="button" class="btn btn-ghost btn-sm" onclick="startEditAsset(${rowIndex})" title="Edit langsung di tabel" ${canEdit ? "" : "disabled"}>
-            <i class="bi bi-pencil-square"></i> Edit
-          </button>
-          <button type="button" class="btn btn-danger btn-sm" onclick="deleteFixedAsset(${rowIndex})" title="Hapus aset" ${canEdit ? "" : "disabled"}>
-            <i class="bi bi-trash"></i>
-          </button>
-        </div>
-      </td>
-    </tr>`;
-}
-
-function renderEditingAssetRow(record, index) {
-  const rowIndex = Number(record.rowIndex);
-  const textInput = (field, value) =>
-    `<input class="ctrl-input" type="text" data-field="${field}" value="${escapeHtml(value)}" aria-label="${field}" />`;
-  const numberInput = `<input class="ctrl-input" type="number" min="0" step="any" data-field="hm" value="${escapeHtml(record.hm)}" aria-label="HM" />`;
-  const dateInput = field =>
-    `<input class="ctrl-input" type="date" data-field="${field}" value="${escapeHtml(toIsoDate(record[field]))}" aria-label="${field}" />`;
-  return `
-    <tr data-row-index="${rowIndex}" class="fixedasset-editing-row">
-      <td>${index + 1}</td>
-      <td>${textInput("equipmentNo", record.equipmentNo)}</td>
-      <td>${textInput("equipmentName", record.equipmentName)}</td>
-      <td>${textInput("type", record.type)}</td>
-      <td>${textInput("serialNo", record.serialNo)}</td>
-      <td>${textInput("manufacturer", record.manufacturer)}</td>
-      <td>${numberInput}</td>
-      <td>${dateInput("lastServiceDate")}</td>
-      <td>${dateInput("lastOverhaulDate")}</td>
-      <td class="fixedasset-actions-cell">
-        <div class="fixedasset-row-actions">
-          <button type="button" class="btn btn-primary btn-sm" onclick="saveInlineAssetEdit(${rowIndex})">
-            <i class="bi bi-check2"></i> Simpan
-          </button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="cancelInlineAssetEdit()">
-            Batal
-          </button>
-        </div>
-      </td>
     </tr>`;
 }
 
@@ -314,26 +625,9 @@ function showAllAssets() {
   renderFixedAssetTable();
 }
 
-function startEditAsset(rowIndex) {
-  if (!Number.isInteger(Number(rowIndex)) || Number(rowIndex) < 2) {
-    showToast("Data cache belum memiliki nomor baris untuk diedit.", "error", "Data Aset Belum Lengkap");
-    return;
-  }
-  editingAssetRowIndex = Number(rowIndex);
-  renderFixedAssetTable();
-}
-
 function cancelInlineAssetEdit() {
   editingAssetRowIndex = null;
-  renderFixedAssetTable();
-}
-
-function collectRowFields(row) {
-  const fields = {};
-  row.querySelectorAll("[data-field]").forEach(input => {
-    fields[input.dataset.field] = input.value.trim();
-  });
-  return fields;
+  renderFixedAssetDetail();
 }
 
 function validateAssetFields(fields) {
@@ -349,21 +643,75 @@ function validateAssetFields(fields) {
   });
 }
 
-async function saveInlineAssetEdit(rowIndex) {
-  const row = document.querySelector(`tr[data-row-index="${Number(rowIndex)}"]`);
-  if (!row) {
-    showToast("Baris aset yang akan diedit tidak ditemukan.", "error");
+function collectFixedAssetDetailEdit() {
+  const form = document.getElementById("fixedAssetDetailEditForm");
+  if (!form) throw new Error("Form edit detail Fixed Asset tidak ditemukan.");
+  const fields = {};
+  const sheetFields = {};
+  form.querySelectorAll("[data-sheet-field]").forEach(input => {
+    const header = input.dataset.sheetField;
+    const type = input.dataset.fieldType;
+    let value = input.value.trim();
+    if (value !== "" && type === "number") {
+      value = Number(value);
+      if (!Number.isFinite(value)) throw new Error(`${header} harus berupa angka.`);
+      if (input.dataset.scale === "percent") value /= 100;
+    }
+    const field = Object.keys(FIXED_ASSET_FIELD_HEADERS)
+      .find(key => FIXED_ASSET_FIELD_HEADERS[key] === header);
+    if (field) fields[field] = String(value);
+    else sheetFields[header] = value;
+  });
+  return { fields, sheetFields };
+}
+
+function getChangedFixedAssetFields(record, edited) {
+  const changes = { fields: {}, sheetFields: {} };
+  Object.keys(edited.fields).forEach(field => {
+    const original = record[field] == null ? "" : String(record[field]).trim();
+    if (original !== String(edited.fields[field]).trim()) changes.fields[field] = edited.fields[field];
+  });
+  Object.keys(edited.sheetFields).forEach(header => {
+    const originalValue = record.sheetFields[header];
+    const original = originalValue == null ? "" : String(originalValue).trim();
+    if (original !== String(edited.sheetFields[header]).trim()) {
+      changes.sheetFields[header] = edited.sheetFields[header];
+    }
+  });
+  return changes;
+}
+
+async function saveSelectedAssetEdit(event) {
+  event.preventDefault();
+  const rowIndex = Number(editingAssetRowIndex);
+  if (!Number.isInteger(rowIndex) || rowIndex < 2) {
+    showToast("Baris aset yang akan diedit tidak valid.", "error");
     return;
   }
-  const fields = collectRowFields(row);
+  let edited;
   try {
-    validateAssetFields(fields);
+    const record = fixedAssetRecords.find(item => Number(item.rowIndex) === rowIndex);
+    if (!record) throw new Error("Data aset yang sedang diedit tidak ditemukan.");
+    edited = collectFixedAssetDetailEdit();
+    validateAssetFields(edited.fields);
+    const changes = getChangedFixedAssetFields(record, edited);
+    if (!Object.keys(changes.fields).length && !Object.keys(changes.sheetFields).length) {
+      editingAssetRowIndex = null;
+      renderFixedAssetDetail();
+      showToast("Tidak ada perubahan untuk disimpan.", "info");
+      return;
+    }
     const response = await callFixedAssetApi({
       action: "updateRecord",
-      rowIndex: Number(rowIndex),
-      fields
+      rowIndex,
+      fields: changes.fields,
+      sheetFields: changes.sheetFields
     });
     if (!Array.isArray(response.records)) throw new Error("GAS tidak mengembalikan data aset terbaru.");
+    const updatedRecord = response.records.find(record => Number(record.rowIndex) === rowIndex);
+    if (!updatedRecord || !hasFixedAssetSheetFields(updatedRecord)) {
+      throw new Error("Deployment GAS belum mendukung penyimpanan semua kolom detail. Deploy ulang GAS Fixed Asset.");
+    }
     fixedAssetRecords = response.records;
     editingAssetRowIndex = null;
     updateTypeFilter();
@@ -379,6 +727,7 @@ async function saveInlineAssetEdit(rowIndex) {
 function toggleCreateAssetForm(forceOpen) {
   const panel = document.getElementById("createAssetPanel");
   const shouldOpen = typeof forceOpen === "boolean" ? forceOpen : panel.hidden;
+  if (shouldOpen && currentFixedAssetView !== "all") switchFixedAssetView("all");
   panel.hidden = !shouldOpen;
   if (shouldOpen) document.getElementById("newEquipmentNo").focus();
 }
@@ -522,6 +871,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   applyDeveloperAccess();
   document.getElementById("filterType").addEventListener("change", applyAssetFilters);
   document.getElementById("filterSearch").addEventListener("input", applyAssetFilters);
+  document.getElementById("fixedAssetTableBody").addEventListener("click", event => {
+    if (event.target.closest("button, input")) return;
+    const row = event.target.closest("tr[data-asset-key]");
+    if (row) selectFixedAssetByKey(row.dataset.assetKey);
+  });
+  document.querySelector(".fixedasset-table-scroll").scrollLeft = 0;
   const hasCache = await restoreFixedAssetSnapshot();
   loadFixedAssets(false, hasCache);
 });

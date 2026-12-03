@@ -251,7 +251,7 @@
   function normalizeFixedAssetRecords(records) {
     return records.map(function (record) {
       const rowIndex = Number(record.rowIndex);
-      return {
+      const normalized = {
         rowIndex: Number.isInteger(rowIndex) && rowIndex >= 2 ? rowIndex : null,
         equipmentNo: String(record.equipmentNo || "").trim(),
         equipmentName: String(record.equipmentName || "").trim(),
@@ -260,8 +260,21 @@
         manufacturer: String(record.manufacturer || "").trim(),
         hm: record.hm == null ? "" : record.hm,
         lastServiceDate: String(record.lastServiceDate || "").trim(),
-        lastOverhaulDate: String(record.lastOverhaulDate || "").trim()
+        lastOverhaulDate: String(record.lastOverhaulDate || "").trim(),
+        sheetEditSupported: record.sheetEditSupported === true
       };
+      ["sheetFields", "sheetDisplays", "sheetFieldTypes"].forEach(function (property) {
+        const values = record[property];
+        if (!values || typeof values !== "object" || Array.isArray(values)) return;
+        normalized[property] = {};
+        Object.keys(values).forEach(function (header) {
+          const value = values[header];
+          normalized[property][header] = property === "sheetDisplays" || property === "sheetFieldTypes"
+            ? String(value == null ? "" : value)
+            : value == null ? "" : value;
+        });
+      });
+      return normalized;
     }).filter(function (record) {
       return record.equipmentNo;
     });
