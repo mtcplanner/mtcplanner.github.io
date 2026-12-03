@@ -222,6 +222,16 @@ table.mr-table tbody td.wrap-cell {
   max-width: 340px;
   line-height: 1.35;
 }
+table#entryTable tbody td.mr-entry-wrap-cell {
+  width: 68ch;
+  min-width: 20ch;
+  max-width: 68ch;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  vertical-align: top;
+}
 
 .text-center { text-align: center; }
 .fw-bold { font-weight: 700; }
