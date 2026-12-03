@@ -1016,7 +1016,7 @@ function renderEntryTableMerged() {
         <td class="text-center fw-bold ${mergedCls}"${rsAttr} style="color:var(--primary);">${escapeHtml(head.noMr || "-")}</td>
         <td class="text-center ${mergedCls}"${rsAttr}>${escapeHtml(head.equipmentNo || "")}</td>
         <td class="${mergedCls}"${rsAttr}>${escapeHtml(head.equipmentName || "")}</td>
-        ${formatWrapCell(head.description || "", 68, rsAttr, `${mergedCls} mr-entry-wrap-cell`)}
+        ${formatWrapCell(head.description || "", 120, rsAttr, `${mergedCls} mr-entry-wrap-cell`)}
         <td class="${mergedCls}"${rsAttr}>${escapeHtml(head.picRequest || "")}</td>
         <td class="text-center ${mergedCls}"${rsAttr}>${escapeHtml(head.costCenter || "")}</td>
         <td class="text-center ${mergedCls}"${rsAttr}><span class="pill-badge ${getPriorityPillClass(head.priorities)}">${escapeHtml(head.priorities || "-")}</span></td>
@@ -1028,7 +1028,7 @@ function renderEntryTableMerged() {
           <td class="text-center">${seqNo}</td>
           ${headerCellsHtml}
           <td class="text-center code-mono">${escapeHtml(String(r.materialNo || ""))}</td>
-          ${formatWrapCell(r.itemName || "", 68, "", "fw-bold mr-entry-wrap-cell")}
+          ${formatWrapCell(r.itemName || "", 120, "", "fw-bold mr-entry-wrap-cell")}
           <td class="text-center">${escapeHtml(r.itemSize || "")}</td>
           <td class="text-center fw-bold">${r.qty ?? 0}</td>
           <td class="text-center">${escapeHtml(r.unit || "")}</td>

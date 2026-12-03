@@ -223,9 +223,9 @@ table.mr-table tbody td.wrap-cell {
   line-height: 1.35;
 }
 table#entryTable tbody td.mr-entry-wrap-cell {
-  width: 68ch;
-  min-width: 20ch;
-  max-width: 68ch;
+  width: 50ch;
+  min-width: 50ch;
+  max-width: 50ch;
   white-space: normal;
   word-break: break-word;
   overflow-wrap: anywhere;
