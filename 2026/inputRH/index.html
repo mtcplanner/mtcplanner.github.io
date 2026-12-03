@@ -29,6 +29,9 @@
       <button type="button" class="btn btn-ghost dev-only-control" id="btnApiConfig" style="display:none;" onclick="openApiConfigModal()" title="Pengaturan URL Web App GAS (Developer)">
         <i class="bi bi-link-45deg"></i> API URL
       </button>
+      <button type="button" class="btn btn-ghost dev-only-control" id="btnManageLocations" style="display:none;" onclick="openInputRhLocationManager()" title="Kelola daftar lokasi pada sheet Data">
+        <i class="bi bi-geo-alt"></i> Kelola Lokasi
+      </button>
       <button type="button" class="btn btn-ghost" onclick="refreshInputRhData()">
         <i class="bi bi-arrow-clockwise"></i> Refresh
       </button>
@@ -51,9 +54,9 @@
         </select>
       </div>
       <div class="filter-item">
-        <label>RIG</label>
+        <label>Lokasi</label>
         <select id="rigFilter" class="ctrl-select" onchange="onFilterChange()">
-          <option value="ALL">Semua RIG</option>
+          <option value="ALL">Semua Lokasi</option>
         </select>
       </div>
       <div class="filter-item">
@@ -164,12 +167,14 @@
         </div>
         <div class="grid-2">
           <div class="form-field">
-            <label>TYPE</label>
+            <label>Type</label>
             <input type="text" id="newEqType" placeholder="Terisi dari Fixed Asset" readonly />
           </div>
           <div class="form-field">
-            <label>RIG</label>
-            <input type="text" id="newEqRig" placeholder="BN-05" />
+            <label>Lokasi</label>
+            <select id="newEqRig">
+              <option value="">Pilih Lokasi</option>
+            </select>
           </div>
         </div>
         <div class="grid-2">
@@ -233,10 +238,14 @@
       const role = resolveUserRole().toLowerCase();
       const isDeveloper = role === "developer";
       const btnApi = document.getElementById("btnApiConfig");
+      const btnLocations = document.getElementById("btnManageLocations");
       const modalApi = document.getElementById("apiConfigModal");
 
       if (btnApi) {
         btnApi.style.display = isDeveloper ? "inline-flex" : "none";
+      }
+      if (btnLocations) {
+        btnLocations.style.display = isDeveloper ? "inline-flex" : "none";
       }
       if (!isDeveloper && modalApi) {
         modalApi.classList.remove("active");
@@ -253,6 +262,10 @@
         applyDeveloperAccessControl();
       }
     });
+
+    window.isInputRhDeveloper = function() {
+      return resolveUserRole().toLowerCase() === "developer";
+    };
 
     const _origOpenApiConfigModal = window.openApiConfigModal;
     window.openApiConfigModal = function() {

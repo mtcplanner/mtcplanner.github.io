@@ -9,6 +9,7 @@ const STORAGE_KEY_FIXED_ASSET_CATALOG = "MTC_INPUT_RH_FIXED_ASSET_CATALOG_V1";
 let sheetColumns = [];
 let sheetRows = [];
 let sheetDate = "";
+let inputRhLocations = [];
 let inputRhAssetCatalog = [];
 let legacyInputRhAssetCatalogTimestamp = 0;
 let selectedNewEquipmentAsset = null;
@@ -149,7 +150,8 @@ function saveLocalSnapshot() {
       ts: Date.now(),
       columns: sheetColumns,
       rows: sheetRows,
-      sheetDate
+      sheetDate,
+      locations: inputRhLocations
     }));
   } catch (err) {
     console.warn("Gagal menyimpan cache Input RH ke localStorage.", err);
@@ -166,7 +168,8 @@ function restoreLocalSnapshot() {
     applyServerData({
       columns: snapshot.columns,
       rows: snapshot.rows,
-      sheetDate: snapshot.sheetDate
+      sheetDate: snapshot.sheetDate,
+      locations: snapshot.locations
     }, true, false);
     return true;
   } catch (err) {
@@ -197,6 +200,7 @@ async function loadSheetData(silentBackground = false) {
 function applyServerData(res, isInitial = false, persistSnapshot = true) {
   sheetColumns = res.columns || [];
   sheetRows = res.rows || [];
+  if (Array.isArray(res.locations)) inputRhLocations = normalizeInputRhLocations(res.locations);
   if (res.sheetDate) sheetDate = res.sheetDate;
   isEditingUnit = false;
   pendingUpdates.clear();
@@ -208,6 +212,7 @@ function applyServerData(res, isInitial = false, persistSnapshot = true) {
   }
 
   populateFilters(isInitial);
+  populateLocationControls();
   populateQuickDateDropdown();
 
   if (sheetRows.length > 0 && !selectedRowKey) {
@@ -216,6 +221,40 @@ function applyServerData(res, isInitial = false, persistSnapshot = true) {
 
   renderAll();
   if (persistSnapshot) saveLocalSnapshot();
+}
+
+function normalizeInputRhLocations(locations) {
+  return [...new Set(locations.map(location => String(location || "").trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "id"));
+}
+
+function isValidInputRhLocation(location) {
+  const value = String(location || "").trim().toLowerCase();
+  return Boolean(value) && inputRhLocations.some(item => item.toLowerCase() === value);
+}
+
+function buildLocationOptions(selectedValue, includePlaceholder = false) {
+  const selected = String(selectedValue || "").trim();
+  const known = inputRhLocations.some(location => location === selected);
+  const options = [];
+  if (includePlaceholder) {
+    options.push(`<option value="" ${selected ? "" : "selected"}>Pilih Lokasi</option>`);
+  }
+  if (selected && !known) {
+    options.push(`<option value="${escapeHtml(selected)}" selected disabled>${escapeHtml(selected)} (belum terdaftar)</option>`);
+  }
+  inputRhLocations.forEach(location => {
+    options.push(`<option value="${escapeHtml(location)}" ${location === selected ? "selected" : ""}>${escapeHtml(location)}</option>`);
+  });
+  return options.join("");
+}
+
+function populateLocationControls() {
+  const addLocationSelect = document.getElementById("newEqRig");
+  if (addLocationSelect) {
+    const selected = addLocationSelect.value;
+    addLocationSelect.innerHTML = buildLocationOptions(selected, true);
+  }
 }
 
 function populateFilters(isInitial) {
@@ -234,9 +273,12 @@ function populateFilters(isInitial) {
 
   const rigSel = document.getElementById("rigFilter");
   const prevRig = rigSel.value;
-  const rigs = [...new Set(sheetRows.map(r => String(r.cells[4] || "").trim()).filter(Boolean))].sort();
+  const rigs = [...new Set([
+    ...inputRhLocations,
+    ...sheetRows.map(r => String(r.cells[4] || "").trim()).filter(Boolean)
+  ])].sort((a, b) => a.localeCompare(b, "id"));
 
-  rigSel.innerHTML = `<option value="ALL">Semua RIG</option>`;
+  rigSel.innerHTML = `<option value="ALL">Semua Lokasi</option>`;
   rigs.forEach(rg => { rigSel.innerHTML += `<option value="${rg}">${rg}</option>`; });
   if (rigs.includes(prevRig)) rigSel.value = prevRig;
 }
@@ -469,23 +511,38 @@ function renderMatrixGrid() {
         const dirtyCls = isDirty ? " cell-dirty" : "";
         const fw = col.colIndex === 1 ? "font-weight:700;" : "";
 
-        tr += `
-          <td class="${freezeCls}${awalCls}">
-            <input
-              type="text"
-              class="cell-input ${alignCls}${dirtyCls}"
-              style="${fw}"
-              value="${escapeHtml(String(val))}"
-              ${isEditingUnit && isSelected ? "" : "readonly"}
-              onclick="${isEditingUnit && isSelected ? "event.stopPropagation()" : ""}"
-              data-vrow="${vRowIdx}"
-              data-rowindex="${rowObj.rowIndex}"
-              data-colindex="${col.colIndex}"
-              onfocus="activeCellCoords={visibleRowIdx:${vRowIdx},colIndex:${col.colIndex}};"
-              onchange="applyCellChange('${rowObj.rowIndex}', ${col.colIndex}, this.value, this)"
-              onkeydown="handleGridNav(event, this)"
-            />
-          </td>`;
+        if (col.colIndex === 5) {
+          tr += `
+            <td class="${freezeCls}${awalCls}">
+              <select
+                class="cell-input location-cell-input ${alignCls}${dirtyCls}"
+                ${isEditingUnit && isSelected ? "" : "disabled"}
+                onclick="event.stopPropagation()"
+                data-vrow="${vRowIdx}"
+                data-rowindex="${rowObj.rowIndex}"
+                data-colindex="${col.colIndex}"
+                onchange="applyCellChange('${rowObj.rowIndex}', ${col.colIndex}, this.value, this)"
+              >${buildLocationOptions(val)}</select>
+            </td>`;
+        } else {
+          tr += `
+            <td class="${freezeCls}${awalCls}">
+              <input
+                type="text"
+                class="cell-input ${alignCls}${dirtyCls}"
+                style="${fw}"
+                value="${escapeHtml(String(val))}"
+                ${isEditingUnit && isSelected ? "" : "readonly"}
+                onclick="${isEditingUnit && isSelected ? "event.stopPropagation()" : ""}"
+                data-vrow="${vRowIdx}"
+                data-rowindex="${rowObj.rowIndex}"
+                data-colindex="${col.colIndex}"
+                onfocus="activeCellCoords={visibleRowIdx:${vRowIdx},colIndex:${col.colIndex}};"
+                onchange="applyCellChange('${rowObj.rowIndex}', ${col.colIndex}, this.value, this)"
+                onkeydown="handleGridNav(event, this)"
+              />
+            </td>`;
+        }
       }
     });
 
@@ -518,6 +575,14 @@ function renderDetailForm() {
 
   const masterHtml = masterCols.map(col => {
     const val = unit.cells[col.colIndex - 1] ?? "";
+    if (col.colIndex === 5) {
+      return `
+        <div class="mini-field">
+          <label>${escapeHtml(col.title)}</label>
+          <select ${isEditingUnit ? "" : "disabled"} onchange="applyCellChange('${unit.rowIndex}', ${col.colIndex}, this.value, this)">${buildLocationOptions(val)}</select>
+        </div>
+      `;
+    }
     return `
       <div class="mini-field">
         <label>${escapeHtml(col.title)}</label>
@@ -598,6 +663,11 @@ function renderDetailForm() {
 function applyCellChange(rowIndexRaw, colIndex, rawValue, el) {
   if (!isEditingUnit) return;
   const trimmed = String(rawValue ?? "").trim();
+  if (colIndex === 5 && !isValidInputRhLocation(trimmed)) {
+    showToast("Pilih Lokasi yang tersedia dari sheet Data.", "error");
+    renderAll();
+    return;
+  }
   let parsed = trimmed;
   if (colIndex >= 9 && trimmed !== "" && !isNaN(Number(trimmed))) {
     parsed = Number(trimmed);
@@ -988,11 +1058,12 @@ function hideNewEquipmentAssetSuggestions() {
 }
 
 function resetNewEquipmentForm() {
-  ["newEqEquipmentNo", "newEqSerialNo", "newEqName", "newEqType", "newEqRig"].forEach(id => {
+  ["newEqEquipmentNo", "newEqSerialNo", "newEqName", "newEqType"].forEach(id => {
     const input = document.getElementById(id);
     input.value = "";
     input.classList.remove("valid-match", "invalid-match");
   });
+  document.getElementById("newEqRig").value = "";
   document.getElementById("newEqSatuan").value = "Jam";
   document.getElementById("newEqAwal").value = "0";
   selectedNewEquipmentAsset = null;
@@ -1016,6 +1087,8 @@ async function submitNewEquipment() {
     return showToast("Pilih Equipment No, Serial No, atau Equipment Name dari daftar Fixed Asset.", "error", "Pilih Fixed Asset");
   }
   if (!name) return showToast("Equipment Name wajib diisi.", "error");
+  const rig = document.getElementById("newEqRig").value.trim();
+  if (!isValidInputRhLocation(rig)) return showToast("Pilih Lokasi dari daftar sheet Data.", "error");
 
   closeAddEqModal();
   showInputRhLoading("Menambah Unit");
@@ -1027,7 +1100,7 @@ async function submitNewEquipment() {
         equipmentNo: selectedAsset.equipmentNo,
         serialNo: selectedAsset.serialNo,
         type: selectedAsset.type,
-        rig: document.getElementById("newEqRig").value.trim(),
+        rig,
         satuan: document.getElementById("newEqSatuan").value.trim() || "Jam",
         awal: Number(document.getElementById("newEqAwal").value) || 0
       }
@@ -1040,6 +1113,49 @@ async function submitNewEquipment() {
     Swal.close();
     openAddEqModal();
     showToast(err.message, "error", "Gagal Menambahkan Unit");
+  }
+}
+
+async function openInputRhLocationManager() {
+  if (!window.isInputRhDeveloper || !window.isInputRhDeveloper()) {
+    return showToast("Fitur ini hanya tersedia untuk akun Developer.", "error");
+  }
+
+  const locationList = inputRhLocations.length
+    ? inputRhLocations.map(location => `<li>${escapeHtml(location)}</li>`).join("")
+    : "<li>Belum ada lokasi.</li>";
+  const result = await Swal.fire({
+    title: "Kelola Lokasi",
+    html: `<div class="location-manager-list"><strong>Lokasi pada sheet Data</strong><ul>${locationList}</ul></div>`,
+    input: "text",
+    inputLabel: "Tambah lokasi baru",
+    inputPlaceholder: "Contoh: BN05",
+    showCancelButton: true,
+    confirmButtonText: "Tambah Lokasi",
+    cancelButtonText: "Tutup",
+    inputValidator: value => {
+      const location = String(value || "").trim();
+      if (!location) return "Nama lokasi wajib diisi.";
+      if (location.length > 100) return "Nama lokasi maksimal 100 karakter.";
+      if (isValidInputRhLocation(location)) return "Lokasi tersebut sudah terdaftar.";
+      return undefined;
+    }
+  });
+  if (!result.isConfirmed) return;
+
+  showInputRhLoading("Menambahkan Lokasi");
+  try {
+    const response = await callGasApi({ action: "addLocation", location: result.value.trim() });
+    Swal.close();
+    inputRhLocations = normalizeInputRhLocations(response.locations || []);
+    populateFilters(false);
+    populateLocationControls();
+    saveLocalSnapshot();
+    renderAll();
+    showToast(`Lokasi "${result.value.trim()}" berhasil ditambahkan.`, "success");
+  } catch (error) {
+    Swal.close();
+    showToast(error.message, "error", "Gagal Menambahkan Lokasi");
   }
 }
 
