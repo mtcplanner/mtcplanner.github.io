@@ -21,6 +21,14 @@ const PMH_MAIN_FIELDS = [
   { key: "status", label: "Status", type: "status", editable: false }
 ];
 
+const MASTER_EQUIPMENT_ASSET_FIELDS = {
+  1: "equipmentName",
+  2: "equipmentNo",
+  3: "serialNo",
+  4: "type",
+  5: "manufacturer"
+};
+
 const PMH_DETAIL_FIELDS = {
   base: [
     { key: "accuracy", label: "Accuracy", type: "number", editable: false, suffix: "%" },
@@ -226,17 +234,39 @@ function hasExpectedFields(fields, expectedKeys) {
 
 function loadAssetCatalog() {
   if (assetCatalogPromise) return assetCatalogPromise;
-  if (!window.MTCFixedAssetCatalogCache) {
+  const catalogCache = window.MTCFixedAssetCatalogCache;
+  if (!catalogCache) {
     return Promise.reject(new Error("Katalog Fixed Asset belum tersedia."));
   }
-  assetCatalogPromise = window.MTCFixedAssetCatalogCache.loadCatalog()
-    .then(snapshot => {
-      fixedAssetRecords = Array.isArray(snapshot.records) ? snapshot.records : [];
-      if (snapshot.error) {
-        showToast(`Katalog aset lokal ditampilkan; sinkronisasi gagal: ${snapshot.error}`, "error");
+  const cachedSnapshotPromise = typeof catalogCache.getSnapshot === "function"
+    ? catalogCache.getSnapshot().catch(error => {
+      console.warn("Cache bersama Fixed Asset tidak dapat dibaca.", error);
+      return null;
+    })
+    : Promise.resolve(null);
+  assetCatalogPromise = cachedSnapshotPromise
+    .then(cachedSnapshot => {
+      const hasCachedRecords = cachedSnapshot && Array.isArray(cachedSnapshot.records);
+      if (hasCachedRecords) {
+        fixedAssetRecords = cachedSnapshot.records;
+        renderGrid();
       }
-      renderGrid();
-      return fixedAssetRecords;
+
+      const refreshPromise = catalogCache.loadCatalog().then(snapshot => {
+        fixedAssetRecords = Array.isArray(snapshot.records) ? snapshot.records : [];
+        if (snapshot.error) {
+          showToast(`Katalog aset lokal ditampilkan; sinkronisasi gagal: ${snapshot.error}`, "error");
+        }
+        renderGrid();
+        return fixedAssetRecords;
+      }).catch(error => {
+        if (!hasCachedRecords) throw error;
+        console.warn("Sinkronisasi katalog Fixed Asset gagal; memakai cache lokal.", error);
+        showToast(`Katalog aset lokal tetap digunakan: ${error.message}`, "error");
+        return fixedAssetRecords;
+      });
+
+      return hasCachedRecords ? fixedAssetRecords : refreshPromise;
     })
     .catch(error => {
       assetCatalogPromise = null;
@@ -625,15 +655,18 @@ function renderAssetSelector(field, fields, rowIndex, isDraft) {
   const currentNo = String(fields.equipmentNo || "");
   const currentValue = String(fields[field.key] || "");
   const hasCurrentAsset = fixedAssetRecords.some(asset => String(asset.equipmentNo || "") === currentNo);
+  const legacyLabel = field.key === "equipmentNo"
+    ? currentNo
+    : `${currentValue || currentNo} (tidak ada di katalog)`;
   const legacyOption = currentNo && !hasCurrentAsset
-    ? `<option value="${escapeHtml(currentNo)}" selected>${escapeHtml(currentValue || currentNo)} (tidak ada di katalog)</option>`
+    ? `<option value="${escapeHtml(currentNo)}" selected>${escapeHtml(legacyLabel)}</option>`
     : "";
   const selectedNo = currentNo;
   const options = fixedAssetRecords.map(asset => {
     const equipmentNo = String(asset.equipmentNo || "");
     const label = field.key === "equipmentName"
       ? String(asset.equipmentName || equipmentNo)
-      : `${equipmentNo}${asset.equipmentName ? ` — ${asset.equipmentName}` : ""}`;
+      : equipmentNo;
     return `<option value="${escapeHtml(equipmentNo)}"${equipmentNo === selectedNo ? " selected" : ""}>${escapeHtml(label)}</option>`;
   }).join("");
   const placeholder = `<option value="">${fixedAssetRecords.length ? "-- Pilih aset --" : "Katalog aset tidak tersedia"}</option>`;
@@ -1049,6 +1082,7 @@ async function submitCalculateSchedule(event) {
 async function openMasterEquipmentEditor() {
   const sheetName = currentSheet;
   const requestId = ++masterEquipmentLoadRequestId;
+  hideMasterEquipmentSuggestions();
   if (!sheetName) {
     showToast("Pilih tab lokasi sebelum mengedit Master_Equipment.", "error");
     return;
@@ -1114,6 +1148,7 @@ async function closeMasterEquipmentEditor() {
     if (!result.isConfirmed) return;
   }
   document.getElementById("masterEquipmentModal").classList.remove("active");
+  hideMasterEquipmentSuggestions();
   masterEquipmentEdits = Object.create(null);
 }
 
@@ -1129,6 +1164,7 @@ function changeMasterEquipmentPage(offset) {
 }
 
 function renderMasterEquipmentRows() {
+  hideMasterEquipmentSuggestions();
   const head = document.getElementById("masterEquipmentHead");
   const body = document.getElementById("masterEquipmentBody");
   const matchingRows = masterEquipmentRows.filter(row =>
@@ -1152,37 +1188,27 @@ function renderMasterEquipmentRows() {
         ? masterEquipmentEdits[key]
         : originalValue;
       const isFormula = Boolean(row.formulas[columnIndex]);
-      if (columnIndex === 2) {
-        const hasCurrentAsset = fixedAssetRecords.some(asset =>
-          String(asset.equipmentNo || "") === String(value || "")
-        );
-        const legacyOption = value && !hasCurrentAsset
-          ? `<option value="${escapeHtml(value)}" selected>${escapeHtml(value)} (tidak ada di katalog)</option>`
-          : "";
-        const assetOptions = fixedAssetRecords.map(asset => {
-          const equipmentNo = String(asset.equipmentNo || "");
-          const label = `${equipmentNo}${asset.equipmentName ? ` — ${asset.equipmentName}` : ""}`;
-          return `<option value="${escapeHtml(equipmentNo)}"${equipmentNo === String(value || "") ? " selected" : ""}>${escapeHtml(label)}</option>`;
-        }).join("");
-        return `<td><select class="ctrl-select master-equipment-cell master-equipment-asset"
-          data-row-index="${row.rowIndex}" data-column-index="${columnIndex}"
-          aria-label="Equipment No" ${isFormula || !fixedAssetRecords.length ? "disabled" : ""}
-          onchange="handleMasterEquipmentAssetSelection(event)">
-          <option value="">-- Pilih dari Fixed Asset --</option>${legacyOption}${assetOptions}
-        </select></td>`;
-      }
-
       const locationCell = columnIndex === 0;
-      const linkedAssetCell = columnIndex >= 1 && columnIndex <= 5;
+      const assetField = MASTER_EQUIPMENT_ASSET_FIELDS[columnIndex];
       const isDate = columnIndex === 7;
       const isNumber = columnIndex === 6 || (columnIndex >= 8 && columnIndex <= 23);
       const inputType = isDate ? "date" : isNumber ? "number" : "text";
       const compactNumber = columnIndex >= 8 && columnIndex <= 23;
       const inputClass = `ctrl-input master-equipment-cell${compactNumber ? " master-equipment-number" : ""}`;
+      if (assetField) {
+        const label = masterEquipmentHeaders[columnIndex] || `Kolom ${columnIndex + 1}`;
+        return `<td><input type="text" class="ctrl-input master-equipment-cell master-equipment-asset-search"
+          data-row-index="${row.rowIndex}" data-column-index="${columnIndex}" data-asset-field="${assetField}"
+          value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}"
+          ${isFormula ? 'disabled title="Kolom ini berisi formula."' : ""}
+          onfocus="handleMasterEquipmentAssetSearch(event)"
+          oninput="handleMasterEquipmentAssetSearch(event)"
+          onblur="restoreMasterEquipmentAssetSearch(event)" /></td>`;
+      }
       return `<td${compactNumber ? ' class="master-equipment-number-cell"' : ""}><input type="${inputType}" class="${inputClass}"
         data-row-index="${row.rowIndex}" data-column-index="${columnIndex}"
         value="${escapeHtml(value)}" aria-label="${escapeHtml(masterEquipmentHeaders[columnIndex] || `Kolom ${columnIndex + 1}`)}"
-        ${isFormula || locationCell || linkedAssetCell ? 'disabled title="Diisi otomatis dari lokasi atau Fixed Asset."' : ""}
+        ${isFormula || locationCell ? `disabled title="${isFormula ? "Kolom ini berisi formula." : "Lokasi mengikuti tab yang sedang dibuka."}"` : ""}
         ${isNumber ? 'inputmode="decimal" step="any"' : ""}
         ${isDate ? 'lang="id"' : ""}
         oninput="handleMasterEquipmentInput(event)" /></td>`;
@@ -1219,7 +1245,7 @@ function addMasterEquipmentRow() {
   document.getElementById("masterEquipmentSearch").value = "";
   renderMasterEquipmentRows();
   const assetSelector = document.querySelector(
-    `.master-equipment-asset[data-row-index="${row.rowIndex}"]`
+    `.master-equipment-asset-search[data-row-index="${row.rowIndex}"]`
   );
   if (assetSelector) assetSelector.focus();
 }
@@ -1245,17 +1271,80 @@ function setMasterEquipmentEdit(row, columnIndex, value) {
   }
 }
 
-function handleMasterEquipmentAssetSelection(event) {
+function handleMasterEquipmentAssetSearch(event) {
+  const input = event.target;
+  const field = input.dataset.assetField;
+  const query = input.value.trim().toLowerCase();
+  const suggestions = document.getElementById("masterEquipmentAssetSuggestions");
+  if (!field || !suggestions) return;
+
+  const matches = fixedAssetRecords.filter(asset =>
+    String(asset.equipmentNo || "").trim() &&
+    String(asset[field] || "").toLowerCase().includes(query)
+  ).slice(0, 30);
+  suggestions.dataset.rowIndex = input.dataset.rowIndex;
+  suggestions.dataset.columnIndex = input.dataset.columnIndex;
+  suggestions.innerHTML = matches.map(asset => {
+    const equipmentNo = String(asset.equipmentNo || "");
+    const equipmentName = String(asset.equipmentName || "");
+    const serialNo = String(asset.serialNo || "");
+    const type = String(asset.type || "");
+    const primaryLabel = [equipmentNo, equipmentName].filter(Boolean).join(" - ");
+    const secondaryLabel = [serialNo, type].filter(Boolean).join(" · ");
+    return `<button type="button" class="master-equipment-asset-option" role="option"
+      data-equipment-no="${escapeHtml(equipmentNo)}"
+      onmousedown="event.preventDefault()" onclick="selectMasterEquipmentAssetSuggestion(event)">
+      <strong>${escapeHtml(primaryLabel)}</strong>${secondaryLabel ? `<small>${escapeHtml(secondaryLabel)}</small>` : ""}
+    </button>`;
+  }).join("") || `<div class="master-equipment-asset-empty">Tidak ada hasil di Fixed Asset.</div>`;
+
+  const rect = input.getBoundingClientRect();
+  const maxHeight = Math.min(240, Math.max(100, window.innerHeight - 16));
+  const below = window.innerHeight - rect.bottom;
+  const top = below >= Math.min(maxHeight, 160)
+    ? rect.bottom
+    : Math.max(8, rect.top - Math.min(maxHeight, rect.top - 8));
+  const width = Math.min(Math.max(rect.width, 320), window.innerWidth - 16);
+  suggestions.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+  suggestions.style.top = `${top}px`;
+  suggestions.style.width = `${width}px`;
+  suggestions.style.maxHeight = `${Math.min(maxHeight, Math.max(100, window.innerHeight - top - 8))}px`;
+  suggestions.hidden = false;
+}
+
+function restoreMasterEquipmentAssetSearch(event) {
   const input = event.target;
   const row = masterEquipmentRows.find(item => Number(item.rowIndex) === Number(input.dataset.rowIndex));
-  const asset = fixedAssetRecords.find(item => String(item.equipmentNo || "") === input.value);
+  const columnIndex = Number(input.dataset.columnIndex);
+  window.setTimeout(() => {
+    hideMasterEquipmentSuggestions();
+    if (!row) return;
+    const key = `${row.rowIndex}:${columnIndex}`;
+    input.value = Object.prototype.hasOwnProperty.call(masterEquipmentEdits, key)
+      ? masterEquipmentEdits[key]
+      : String(row.values[columnIndex] == null ? "" : row.values[columnIndex]);
+  }, 0);
+}
+
+function hideMasterEquipmentSuggestions() {
+  const suggestions = document.getElementById("masterEquipmentAssetSuggestions");
+  if (suggestions) suggestions.hidden = true;
+}
+
+function selectMasterEquipmentAssetSuggestion(event) {
+  const suggestions = document.getElementById("masterEquipmentAssetSuggestions");
+  const button = event.currentTarget;
+  const equipmentNo = button.dataset.equipmentNo;
+  const rowIndex = Number(suggestions && suggestions.dataset.rowIndex);
+  const row = masterEquipmentRows.find(item => Number(item.rowIndex) === rowIndex);
+  const asset = fixedAssetRecords.find(item => String(item.equipmentNo || "") === equipmentNo);
   if (!row || !asset) {
-    renderMasterEquipmentRows();
+    hideMasterEquipmentSuggestions();
     return;
   }
   if (row.formulas.slice(1, 6).some(Boolean)) {
     showToast("Equipment Name sampai Manufacture mengandung formula dan tidak dapat diganti.", "error");
-    renderMasterEquipmentRows();
+    hideMasterEquipmentSuggestions();
     return;
   }
 
@@ -1265,9 +1354,8 @@ function handleMasterEquipmentAssetSelection(event) {
     String(asset.serialNo || ""),
     String(asset.type || ""),
     String(asset.manufacturer || "")
-  ].forEach((value, index) => {
-    setMasterEquipmentEdit(row, index + 1, value);
-  });
+  ].forEach((value, index) => setMasterEquipmentEdit(row, index + 1, value));
+  hideMasterEquipmentSuggestions();
   renderMasterEquipmentRows();
 }
 
@@ -1347,7 +1435,13 @@ async function saveMasterEquipmentEdits() {
       if (row) {
         row.rowIndex = Number(created.rowIndex);
         row.isNew = false;
-        row.values = newRows.find(item => item.clientId === created.clientId).values;
+        const submittedRow = newRows.find(item => item.clientId === created.clientId);
+        row.values = Array.isArray(created.values) && created.values.length === 25
+          ? created.values
+          : submittedRow.values;
+        if (Array.isArray(created.formulas) && created.formulas.length === 25) {
+          row.formulas = created.formulas;
+        }
       }
     });
     masterEquipmentEdits = Object.create(null);
@@ -1392,6 +1486,8 @@ document.addEventListener("DOMContentLoaded", () => {
   updateSheetControls();
   const gridBody = document.getElementById("pmhTableBody");
   const detailBody = document.getElementById("pmhDetailBody");
+  document.querySelector(".master-equipment-scroll").addEventListener("scroll", hideMasterEquipmentSuggestions);
+  window.addEventListener("resize", hideMasterEquipmentSuggestions);
   gridBody.addEventListener("focusout", handleGridBlur);
   gridBody.addEventListener("change", handleGridChange);
   gridBody.addEventListener("keydown", event => {

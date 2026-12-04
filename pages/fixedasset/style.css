@@ -81,6 +81,15 @@
   margin-top: 5px;
 }
 
+.fixedasset-detail-scroll > .doc-summary-box,
+#fixedAssetDetailEditForm > .doc-summary-box {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  flex: 0 0 auto;
+  box-shadow: 0 4px 10px rgb(15 23 42 / 8%);
+}
+
 .fixedasset-meta-grid .meta-item strong {
   min-height: 17px;
   line-height: 1.4;
