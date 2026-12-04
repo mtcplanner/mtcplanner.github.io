@@ -2,6 +2,7 @@ const FIXED_ASSET_API_KEY = "MTC_FIXED_ASSET_GAS_URL";
 const DEFAULT_FIXED_ASSET_API_URL = "https://script.google.com/macros/s/AKfycbwtezzQFRiqUdN6FrzJ1KF-3uN-AR8kNAG_vl3KnI5zcwm8ZXa7hgtEhEc-sJ8nNsf90w/exec";
 const FIXED_ASSET_CACHE_KEY = "MTC_FIXED_ASSET_DATA_SNAPSHOT_V1";
 const INITIAL_ASSET_RENDER_LIMIT = 250;
+const FIXED_ASSET_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 const FIXED_ASSET_FIELDS = [
   "equipmentNo",
   "equipmentName",
@@ -31,7 +32,8 @@ const FIXED_ASSET_TEXT_HEADERS = new Set([
 ]);
 const FIXED_ASSET_EDITABLE_HEADERS = new Set([
   ...Object.values(FIXED_ASSET_FIELD_HEADERS),
-  "Date Of Asset Purchase"
+  "Date Of Asset Purchase",
+  "Lokasi"
 ]);
 const FIXED_ASSET_DETAIL_CATEGORIES = [
   {
@@ -39,47 +41,48 @@ const FIXED_ASSET_DETAIL_CATEGORIES = [
     title: "Informasi Aset",
     icon: "bi-info-circle",
     headers: [
-      "Equipment No", "Equipment Name", "Type", "Serial No", "Manufacture", "HM",
-      "Last Service Date", "Last Overhaul Date", "Date Of Asset Purchase"
+      "Equipment No", "Equipment Name", "Type", "Serial No", "Manufacture",
+      "Date Of Asset Purchase", "Lokasi", "HM", "Standby Hrs (SB)", "Calendar Hrs (CT)"
     ]
   },
   {
-    id: "hours",
-    title: "Jam Operasional",
-    icon: "bi-clock-history",
-    headers: ["Calendar Hrs (CT)", "Standby Hrs (SB)", "Sched PM Hrs", "Unsched DT Hrs"]
+    id: "preventive",
+    title: "Preventive Maintenance",
+    icon: "bi-wrench-adjustable-circle",
+    headers: [
+      "Last Service Date", "Last Overhaul Date", "Last Service Interval",
+      "Sched PM Hrs", "Freq PM", "PM Comp (%)", "Planned Ratio (%)", "PM On-Time", "PM Total"
+    ]
   },
   {
-    id: "reliability",
-    title: "Availability & Reliability",
-    icon: "bi-speedometer2",
+    id: "breakdown",
+    title: "Breakdown",
+    icon: "bi-exclamation-triangle",
     headers: [
-      "Freq PM", "Freq Unsched BD", "PA (%)", "MA (%)", "UoA (%)", "EU (%)",
-      "MTBF (Jam)", "MTTR (Jam)", "MTBS (Jam)"
+      "Unsched DT Hrs", "Unsched BD Hrs", "Freq Unsched BD", "Repeat BD (%)", "Repeat BD Count"
     ]
   },
   {
     id: "performance",
-    title: "PM, WO & Breakdown Performance",
-    icon: "bi-graph-up-arrow",
+    title: "Performance",
+    icon: "bi-speedometer2",
+    headers: ["PA (%)", "MA (%)", "UoA (%)", "EU (%)", "MTBF (Jam)", "MTTR (Jam)", "MTBS (Jam)"]
+  },
+  {
+    id: "maintenance",
+    title: "Maintenance",
+    icon: "bi-tools",
     headers: [
-      "PM Comp (%)", "WO Comp (%)", "Planned Ratio (%)", "Repeat BD (%)",
-      "PM On-Time", "PM Total", "WO Sched Done", "WO Sched Total", "Repeat BD Count"
+      "Sched Comp (%)", "WO Comp (%)", "WO Sched Done", "WO Sched Total", "Parts Fill Rate (%)",
+      "Parts Fulfilled", "Parts Requested", "Planned MH", "Unplanned MH"
     ]
   },
   {
-    id: "resources",
-    title: "Maintenance Manpower",
-    icon: "bi-people",
-    headers: ["Planned MH", "Unplanned MH"]
-  },
-  {
-    id: "cost",
-    title: "Cost, Production & Parts",
+    id: "production-cost",
+    title: "Production, Cost",
     icon: "bi-currency-dollar",
     headers: [
-      "Cost / HM ($)", "Cost / BCM ($)", "Parts Fill Rate (%)",
-      "Maint Cost (USD)", "Produksi (BCM)", "Parts Fulfilled", "Parts Requested"
+      "Cost / HM ($)", "Cost / BCM ($)", "Maint Cost (USD)", "Produksi (BCM)"
     ]
   }
 ];
@@ -92,6 +95,11 @@ let currentFixedAssetView = "all";
 let editingAssetRowIndex = null;
 let showAllAssetRows = false;
 let legacyFixedAssetUpdatedAt = 0;
+let fixedAssetConfiguredDocumentTypes = new Set();
+let fixedAssetSyncInProgress = false;
+let fixedAssetSyncProgressInterval = null;
+let fixedAssetSyncProgressStartedAt = 0;
+let fixedAssetSyncProgressValue = 0;
 
 function escapeHtml(value) {
   return String(value == null ? "" : value)
@@ -231,12 +239,68 @@ function setSyncStatus(text) {
   if (meta) meta.textContent = `• ${text}`;
 }
 
+function updateFixedAssetSyncProgress(percent, message) {
+  const modal = document.getElementById("fixedAssetSyncProgressModal");
+  if (!modal) return;
+  fixedAssetSyncProgressValue = Math.max(0, Math.min(100, Math.round(percent)));
+  const track = document.getElementById("fixedAssetSyncProgressTrack");
+  const bar = document.getElementById("fixedAssetSyncProgressBar");
+  const percentLabel = document.getElementById("fixedAssetSyncProgressPercent");
+  const messageLabel = document.getElementById("fixedAssetSyncProgressMessage");
+  if (track) track.setAttribute("aria-valuenow", String(fixedAssetSyncProgressValue));
+  if (bar) bar.style.width = `${fixedAssetSyncProgressValue}%`;
+  if (percentLabel) percentLabel.textContent = `${fixedAssetSyncProgressValue}%`;
+  if (messageLabel) messageLabel.textContent = message;
+}
+
+function showFixedAssetSyncProgress() {
+  const modal = document.getElementById("fixedAssetSyncProgressModal");
+  if (!modal) return false;
+  if (fixedAssetSyncProgressInterval) window.clearInterval(fixedAssetSyncProgressInterval);
+  fixedAssetSyncProgressValue = 0;
+  fixedAssetSyncProgressStartedAt = Date.now();
+  modal.classList.add("show");
+  modal.setAttribute("aria-hidden", "false");
+  const messageLabel = document.getElementById("fixedAssetSyncProgressMessage");
+  if (messageLabel) messageLabel.classList.remove("is-error");
+  updateFixedAssetSyncProgress(0, "Menyiapkan proses sinkronisasi...");
+  fixedAssetSyncProgressInterval = window.setInterval(() => {
+    const elapsed = Date.now() - fixedAssetSyncProgressStartedAt;
+    const estimate = Math.min(90, Math.floor(90 * (1 - Math.exp(-elapsed / 12000))));
+    const message = estimate >= 85
+      ? "Menunggu server menyelesaikan sinkronisasi..."
+      : "Mengambil dan memperbarui data sumber...";
+    updateFixedAssetSyncProgress(Math.max(fixedAssetSyncProgressValue, estimate), message);
+  }, 180);
+  return true;
+}
+
+async function finishFixedAssetSyncProgress(success) {
+  if (fixedAssetSyncProgressInterval) {
+    window.clearInterval(fixedAssetSyncProgressInterval);
+    fixedAssetSyncProgressInterval = null;
+  }
+  const modal = document.getElementById("fixedAssetSyncProgressModal");
+  if (!modal || !modal.classList.contains("show")) return;
+  const messageLabel = document.getElementById("fixedAssetSyncProgressMessage");
+  if (success) {
+    if (messageLabel) messageLabel.classList.remove("is-error");
+    updateFixedAssetSyncProgress(100, "Sinkronisasi berhasil diselesaikan.");
+  } else {
+    if (messageLabel) messageLabel.classList.add("is-error");
+    updateFixedAssetSyncProgress(fixedAssetSyncProgressValue, "Sinkronisasi gagal. Periksa pesan error.");
+  }
+  await new Promise(resolve => window.setTimeout(resolve, success ? 650 : 450));
+  modal.classList.remove("show");
+  modal.setAttribute("aria-hidden", "true");
+}
+
 async function loadFixedAssets(forceRefresh = false, silentBackground = false) {
   const body = document.getElementById("fixedAssetTableBody");
   if (!silentBackground && !fixedAssetRecords.length) {
-    body.innerHTML = '<tr><td colspan="9" class="fixedasset-loading-cell">Memuat data Fixed Asset...</td></tr>';
+    body.innerHTML = '<tr><td colspan="10" class="fixedasset-loading-cell">Memuat data Fixed Asset...</td></tr>';
   }
-  if (silentBackground) setSyncStatus("Menyinkronkan data terbaru...");
+  if (silentBackground) setSyncStatus("Memuat data Fixed Asset...");
 
   try {
     const needsDetailRefresh = fixedAssetRecords.some(record =>
@@ -258,23 +322,77 @@ async function loadFixedAssets(forceRefresh = false, silentBackground = false) {
     }
     if (snapshot.error) {
       setSyncStatus(`${fixedAssetRecords.length} aset • cache lokal`);
-      showToast(`Cache tetap ditampilkan, tetapi sinkronisasi gagal: ${snapshot.error}`, "error", "Sinkronisasi Gagal");
+      showToast(`Cache tetap ditampilkan, tetapi pembaruan data gagal: ${snapshot.error}`, "error", "Pembaruan Gagal");
     } else {
-      setSyncStatus(`${fixedAssetRecords.length} aset • data tersinkron`);
+      setSyncStatus(`${fixedAssetRecords.length} aset • data Fixed Asset termuat`);
       if (!silentBackground || forceRefresh) showToast("Data Fixed Asset berhasil diperbarui.", "success");
     }
   } catch (error) {
     if (silentBackground) {
       setSyncStatus(`${fixedAssetRecords.length} aset • cache lokal`);
-      showToast(`Cache tetap ditampilkan, tetapi sinkronisasi gagal: ${error.message}`, "error", "Sinkronisasi Gagal");
+      showToast(`Cache tetap ditampilkan, tetapi pembaruan data gagal: ${error.message}`, "error", "Pembaruan Gagal");
     } else {
       const message = escapeHtml(error.message);
-      body.innerHTML = `<tr><td colspan="9" class="fixedasset-empty-cell">${message}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="10" class="fixedasset-empty-cell">${message}</td></tr>`;
       renderAssetList();
       updateAssetSummary();
       setSyncStatus("Belum tersambung");
       showToast(error.message, "error", "Koneksi Gagal");
     }
+  }
+}
+
+async function syncFixedAssetData() {
+  if (fixedAssetSyncInProgress) return;
+  if (editingAssetRowIndex != null) {
+    showToast("Simpan atau batalkan edit sebelum menjalankan Sync.", "info");
+    return;
+  }
+
+  const syncButton = document.getElementById("btnSyncFixedAsset");
+  const refreshButton = document.getElementById("btnRefreshFixedAsset");
+  const previousSyncLabel = syncButton.innerHTML;
+  fixedAssetSyncInProgress = true;
+  syncButton.disabled = true;
+  refreshButton.disabled = true;
+  syncButton.innerHTML = '<i class="bi bi-arrow-repeat"></i> Sync...';
+  setSyncStatus("Menarik data dari PM Histories, InputRH, dan Workorder...");
+  const progressShown = showFixedAssetSyncProgress();
+
+  try {
+    const response = await callFixedAssetApi({ action: "syncPmHistories" });
+    if (!Array.isArray(response.records)) {
+      throw new Error("GAS tidak mengembalikan data Fixed Asset setelah Sync.");
+    }
+    if (!response.syncSummary) {
+      throw new Error("API belum mendukung aksi Sync. Deploy ulang GAS Fixed Asset.");
+    }
+    fixedAssetRecords = response.records;
+    updateTypeFilter();
+    applyAssetFilters();
+    await saveFixedAssetSnapshot();
+    if (progressShown) await finishFixedAssetSyncProgress(true);
+
+    const summary = response.syncSummary;
+    setSyncStatus(`${fixedAssetRecords.length} aset • sinkron dari PM Histories, InputRH, dan Workorder`);
+    showToast(
+      `Riwayat lokasi terbaru diperbarui ${summary.locationSnapshots || 0}; HM dan metric aset diperbarui ${summary.updatedAssets || 0}; riwayat service baru ${summary.servicesInserted || 0}, status diperbarui ${summary.servicesUpdated || 0}.`,
+      "success",
+      "Sync Selesai"
+    );
+  } catch (error) {
+    if (progressShown) await finishFixedAssetSyncProgress(false);
+    setSyncStatus(`${fixedAssetRecords.length} aset • data terakhir`);
+    showToast(error.message, "error", "Sync Gagal");
+  } finally {
+    if (fixedAssetSyncProgressInterval) {
+      window.clearInterval(fixedAssetSyncProgressInterval);
+      fixedAssetSyncProgressInterval = null;
+    }
+    fixedAssetSyncInProgress = false;
+    syncButton.disabled = false;
+    refreshButton.disabled = false;
+    syncButton.innerHTML = previousSyncLabel;
   }
 }
 
@@ -294,7 +412,8 @@ function applyAssetFilters() {
   filteredAssetRecords = fixedAssetRecords.filter(record => {
     if (type !== "ALL" && String(record.type || "") !== type) return false;
     if (!query) return true;
-    return FIXED_ASSET_FIELDS.some(field =>
+    return String(record.location || "").toLocaleLowerCase("id").includes(query) ||
+      FIXED_ASSET_FIELDS.some(field =>
       String(record[field] == null ? "" : record[field]).toLocaleLowerCase("id").includes(query)
     );
   });
@@ -414,6 +533,9 @@ function renderFixedAssetDetail() {
         <button type="button" class="btn btn-primary btn-sm" onclick="editSelectedFixedAsset()" ${canEdit && hasCompleteSheetFields ? "" : "disabled"}>
           <i class="bi bi-pencil-square"></i> Edit
         </button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openUploadDocumentModal()">
+          <i class="bi bi-upload"></i> Upload Doc
+        </button>
         <button type="button" class="btn btn-danger btn-sm" onclick="deleteSelectedFixedAsset()" ${canEdit ? "" : "disabled"}>
           <i class="bi bi-trash3"></i> Hapus
         </button>
@@ -421,6 +543,7 @@ function renderFixedAssetDetail() {
     </div>
     ${hasCompleteSheetData && hasCompleteSheetFields ? "" : `<div class="fixedasset-api-warning" role="status">${hasCompleteSheetData ? "API mengirim semua kolom, tetapi belum mengonfirmasi dukungan penyimpanan detail." : "API belum mengirim semua 40 kolom List_Asset."} Deploy ulang GAS Fixed Asset agar edit lengkap aktif.</div>`}
     ${renderFixedAssetDetailCategories(fields, false)}
+    ${renderFixedAssetDocuments(record.documents)}
   `;
 }
 
@@ -434,31 +557,50 @@ function hasCompleteFixedAssetSheetData(record) {
 }
 
 function getFixedAssetDetailFields(record) {
+  let fields;
   if (record.sheetFields && typeof record.sheetFields === "object" && Object.keys(record.sheetFields).length) {
-    return Object.entries(record.sheetFields).map(([header, value]) => ({
+    fields = Object.entries(record.sheetFields).map(([header, value]) => ({
       header,
       value,
-      displayValue: record.sheetDisplays && Object.prototype.hasOwnProperty.call(record.sheetDisplays, header)
-        ? record.sheetDisplays[header]
-        : value,
       type: record.sheetFieldTypes && record.sheetFieldTypes[header]
         ? record.sheetFieldTypes[header]
         : inferFixedAssetFieldType(header, value),
+      displayValue: record.sheetFieldTypes && record.sheetFieldTypes[header] === "date"
+        ? formatDisplayDate(value)
+        : record.sheetDisplays && Object.prototype.hasOwnProperty.call(record.sheetDisplays, header)
+          ? record.sheetDisplays[header]
+          : value,
       editable: FIXED_ASSET_EDITABLE_HEADERS.has(header)
     }));
+  } else {
+    fields = FIXED_ASSET_FIELDS.map(field => {
+      const header = FIXED_ASSET_FIELD_HEADERS[field];
+      return {
+        header,
+        value: record[field],
+        displayValue: field === "lastServiceDate" || field === "lastOverhaulDate"
+          ? formatDisplayDate(record[field])
+          : record[field],
+        type: inferFixedAssetFieldType(header, record[field]),
+        editable: FIXED_ASSET_EDITABLE_HEADERS.has(header)
+      };
+    });
   }
-  return FIXED_ASSET_FIELDS.map(field => {
-    const header = FIXED_ASSET_FIELD_HEADERS[field];
-    return {
-      header,
-      value: record[field],
-      displayValue: field === "lastServiceDate" || field === "lastOverhaulDate"
-        ? formatDisplayDate(record[field])
-        : record[field],
-      type: inferFixedAssetFieldType(header, record[field]),
-      editable: FIXED_ASSET_EDITABLE_HEADERS.has(header)
-    };
+  fields.push({
+    header: "Lokasi",
+    value: record.location || "",
+    displayValue: record.location || "",
+    type: "text",
+    editable: FIXED_ASSET_EDITABLE_HEADERS.has("Lokasi")
   });
+  fields.push({
+    header: "Last Service Interval",
+    value: record.lastServiceInterval == null ? "" : record.lastServiceInterval,
+    displayValue: record.lastServiceInterval == null ? "" : record.lastServiceInterval,
+    type: inferFixedAssetFieldType("Last Service Interval", record.lastServiceInterval),
+    editable: false
+  });
+  return fields;
 }
 
 function inferFixedAssetFieldType(header, value) {
@@ -530,6 +672,31 @@ function renderFixedAssetDetailCategories(fields, editing) {
   `).join("");
 }
 
+function renderFixedAssetDocuments(documents) {
+  const items = Array.isArray(documents) ? documents : [];
+  return `
+    <section class="fixedasset-category fixedasset-category--documents">
+      <header class="fixedasset-category-heading">
+        <div class="fixedasset-category-title">
+          <i class="bi bi-file-earmark-text"></i>
+          <h3>Dokumen</h3>
+        </div>
+        <span>${items.length} dokumen</span>
+      </header>
+      ${items.length ? `
+        <div class="fixedasset-document-list">
+          ${items.map(document => `
+            <a class="fixedasset-document-item" href="${escapeHtml(document.url)}" target="_blank" rel="noopener noreferrer">
+              <span><strong>${escapeHtml(document.documentType || "Dokumen")}</strong> · ${escapeHtml(document.fileName || "-")}</span>
+              <small>${escapeHtml(formatDisplayDate(document.timestamp || ""))}</small>
+            </a>
+          `).join("")}
+        </div>
+      ` : '<div class="fixedasset-document-empty">Belum ada dokumen untuk aset ini.</div>'}
+    </section>
+  `;
+}
+
 function renderFixedAssetDetailField(field, editing) {
   const { header, value, displayValue, type } = field;
   if (editing && field.editable) {
@@ -598,7 +765,7 @@ function renderFixedAssetTable() {
   document.getElementById("btnShowAllAssets").hidden = filteredAssetRecords.length <= limit;
 
   if (!records.length) {
-    body.innerHTML = '<tr><td colspan="9" class="fixedasset-empty-cell">Tidak ada data aset yang cocok.</td></tr>';
+    body.innerHTML = '<tr><td colspan="10" class="fixedasset-empty-cell">Tidak ada data aset yang cocok.</td></tr>';
     return;
   }
   body.innerHTML = records.map(renderAssetRow).join("");
@@ -614,6 +781,7 @@ function renderAssetRow(record, index) {
       <td><span class="pill-badge pill-info">${escapeHtml(record.type || "-")}</span></td>
       <td>${escapeHtml(record.serialNo)}</td>
       <td>${escapeHtml(record.manufacturer)}</td>
+      <td>${escapeHtml(record.location || "-")}</td>
       <td class="fixedasset-number-cell">${escapeHtml(record.hm)}</td>
       <td>${escapeHtml(formatDisplayDate(record.lastServiceDate))}</td>
       <td>${escapeHtml(formatDisplayDate(record.lastOverhaulDate))}</td>
@@ -672,13 +840,130 @@ function getChangedFixedAssetFields(record, edited) {
     if (original !== String(edited.fields[field]).trim()) changes.fields[field] = edited.fields[field];
   });
   Object.keys(edited.sheetFields).forEach(header => {
-    const originalValue = record.sheetFields[header];
+    const originalValue = header === "Lokasi"
+      ? record.location
+      : record.sheetFields[header];
     const original = originalValue == null ? "" : String(originalValue).trim();
     if (original !== String(edited.sheetFields[header]).trim()) {
       changes.sheetFields[header] = edited.sheetFields[header];
     }
   });
   return changes;
+}
+
+async function openUploadDocumentModal() {
+  const record = getSelectedFixedAsset();
+  if (!record) {
+    showToast("Pilih aset terlebih dahulu.", "error");
+    return;
+  }
+  const modal = document.getElementById("uploadDocumentModal");
+  const typeSelect = document.getElementById("uploadDocumentType");
+  const status = document.getElementById("uploadDocumentStatus");
+  const submitButton = document.getElementById("btnSubmitDocumentUpload");
+  document.getElementById("uploadDocumentEquipmentNo").textContent = record.equipmentNo || "-";
+  document.getElementById("uploadDocumentForm").reset();
+  typeSelect.innerHTML = '<option value="">Memuat jenis dokumen...</option>';
+  typeSelect.disabled = true;
+  submitButton.disabled = true;
+  status.textContent = "Memuat konfigurasi upload...";
+  status.className = "fixedasset-upload-status";
+  modal.classList.add("show");
+
+  try {
+    const response = await callFixedAssetApi({ action: "getUploadOptions" });
+    const types = Array.isArray(response.documentTypes) ? response.documentTypes : [];
+    fixedAssetConfiguredDocumentTypes = new Set(
+      Array.isArray(response.configuredTypes) ? response.configuredTypes : []
+    );
+    typeSelect.innerHTML = '<option value="">Pilih jenis dokumen</option>' +
+      types.map(type => `<option value="${escapeHtml(type)}">${escapeHtml(type)}</option>`).join("");
+    typeSelect.disabled = !types.length;
+    if (!types.length) {
+      status.textContent = 'Jenis dokumen belum diatur pada sheet "Link" (kolom A dan D).';
+      status.classList.add("is-error");
+    } else if (!fixedAssetConfiguredDocumentTypes.size) {
+      status.textContent = 'URL folder Drive belum diisi di kolom C pada baris "Upload" di sheet "Link".';
+      status.classList.add("is-error");
+    } else {
+      status.textContent = "Pilih jenis dokumen. Ukuran maksimum file 10 MB.";
+      status.classList.add("is-ready");
+    }
+  } catch (error) {
+    status.textContent = error.message;
+    status.classList.add("is-error");
+  }
+}
+
+function updateDocumentUploadAvailability() {
+  const type = document.getElementById("uploadDocumentType").value;
+  const submitButton = document.getElementById("btnSubmitDocumentUpload");
+  const status = document.getElementById("uploadDocumentStatus");
+  const ready = Boolean(type && fixedAssetConfiguredDocumentTypes.has(type));
+  submitButton.disabled = !ready;
+  status.textContent = ready
+    ? "Ukuran maksimum file 10 MB."
+    : type
+      ? 'URL folder untuk jenis dokumen ini belum diisi di kolom C sheet "Link".'
+      : "Pilih jenis dokumen. Ukuran maksimum file 10 MB.";
+  status.className = `fixedasset-upload-status ${ready ? "is-ready" : type ? "is-error" : ""}`;
+}
+
+function closeUploadDocumentModal() {
+  document.getElementById("uploadDocumentModal").classList.remove("show");
+}
+
+async function submitFixedAssetDocument(event) {
+  event.preventDefault();
+  const record = getSelectedFixedAsset();
+  const form = document.getElementById("uploadDocumentForm");
+  const fileInput = document.getElementById("uploadDocumentFile");
+  const file = fileInput.files && fileInput.files[0];
+  if (!record || !file) {
+    showToast("Pilih jenis dokumen dan file terlebih dahulu.", "error");
+    return;
+  }
+  if (file.size > FIXED_ASSET_DOCUMENT_MAX_BYTES) {
+    showToast("Ukuran file melebihi batas 10 MB.", "error", "File Terlalu Besar");
+    return;
+  }
+
+  const submitButton = document.getElementById("btnSubmitDocumentUpload");
+  const status = document.getElementById("uploadDocumentStatus");
+  submitButton.disabled = true;
+  status.textContent = "Mengunggah dokumen...";
+  status.className = "fixedasset-upload-status is-ready";
+  try {
+    const fileDataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("File tidak dapat dibaca oleh browser."));
+      reader.readAsDataURL(file);
+    });
+    const fileBase64 = fileDataUrl.split(",")[1];
+    if (!fileBase64) throw new Error("Isi file tidak dapat dikodekan untuk upload.");
+    const response = await callFixedAssetApi({
+      action: "uploadDocument",
+      equipmentNo: record.equipmentNo,
+      documentType: document.getElementById("uploadDocumentType").value,
+      fileName: file.name,
+      mimeType: file.type || "application/octet-stream",
+      fileBase64
+    });
+    if (!Array.isArray(response.records)) throw new Error("GAS tidak mengembalikan data aset terbaru.");
+    fixedAssetRecords = response.records;
+    updateTypeFilter();
+    applyAssetFilters();
+    await saveFixedAssetSnapshot();
+    closeUploadDocumentModal();
+    setSyncStatus(`${fixedAssetRecords.length} aset • data tersinkron`);
+    showToast("Dokumen berhasil diunggah dan dicatat.", "success");
+  } catch (error) {
+    status.textContent = error.message;
+    status.className = "fixedasset-upload-status is-error";
+    submitButton.disabled = false;
+    showToast(error.message, "error", "Upload Gagal");
+  }
 }
 
 async function saveSelectedAssetEdit(event) {

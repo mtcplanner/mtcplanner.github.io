@@ -28,8 +28,11 @@
         <button type="button" class="btn btn-ghost" id="btnApiConfig" style="display:none;" onclick="openApiConfigModal()">
           <i class="bi bi-link-45deg"></i> API URL
         </button>
-        <button type="button" class="btn btn-ghost" onclick="loadFixedAssets(true)">
+        <button type="button" class="btn btn-ghost" id="btnRefreshFixedAsset" onclick="loadFixedAssets(true)">
           <i class="bi bi-arrow-clockwise"></i> Refresh
+        </button>
+        <button type="button" class="btn btn-ghost" id="btnSyncFixedAsset" onclick="syncFixedAssetData()">
+          <i class="bi bi-cloud-download"></i> Sync
         </button>
         <button type="button" class="btn btn-ghost" onclick="exportFixedAssets()">
           <i class="bi bi-file-earmark-excel"></i> Export .xlsx
@@ -114,13 +117,14 @@
                   <th>Type</th>
                   <th>Serial No</th>
                   <th>Manufacture</th>
+                  <th>Lokasi</th>
                   <th>HM</th>
                   <th>Last Service Date</th>
                   <th>Last Overhaul Date</th>
                 </tr>
               </thead>
               <tbody id="fixedAssetTableBody">
-                <tr><td colspan="9" class="empty-box">Memuat data Fixed Asset...</td></tr>
+                <tr><td colspan="10" class="empty-box">Memuat data Fixed Asset...</td></tr>
               </tbody>
             </table>
           </div>
@@ -155,6 +159,58 @@
         <button type="button" class="btn btn-primary" onclick="saveApiConfig()">Simpan &amp; Muat</button>
       </div>
     </div>
+  </div>
+
+  <div class="modal-backdrop" id="uploadDocumentModal">
+    <div class="modal-card fixedasset-upload-modal">
+      <div class="modal-header">
+        <h3><i class="bi bi-upload"></i> Upload Dokumen</h3>
+        <button type="button" class="modal-close" onclick="closeUploadDocumentModal()" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="uploadDocumentForm" onsubmit="submitFixedAssetDocument(event)">
+        <div class="modal-body">
+          <div class="form-field">
+            <label>Equipment No</label>
+            <div class="fixedasset-upload-equipment" id="uploadDocumentEquipmentNo"></div>
+          </div>
+          <div class="form-field">
+            <label for="uploadDocumentType">Jenis Dokumen *</label>
+            <select id="uploadDocumentType" class="ctrl-select" onchange="updateDocumentUploadAvailability()" required>
+              <option value="">Pilih jenis dokumen</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="uploadDocumentFile">File *</label>
+            <input id="uploadDocumentFile" class="ctrl-input" type="file" required />
+          </div>
+          <p class="fixedasset-upload-status" id="uploadDocumentStatus" role="status"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeUploadDocumentModal()">Batal</button>
+          <button type="submit" class="btn btn-primary" id="btnSubmitDocumentUpload" disabled>
+            <i class="bi bi-cloud-arrow-up"></i> Upload
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="fixedasset-sync-progress-backdrop" id="fixedAssetSyncProgressModal" aria-hidden="true">
+    <section class="fixedasset-sync-progress-dialog" role="dialog" aria-modal="true" aria-labelledby="fixedAssetSyncProgressTitle">
+      <div class="fixedasset-sync-progress-icon"><i class="bi bi-arrow-repeat"></i></div>
+      <h2 id="fixedAssetSyncProgressTitle">Sinkronisasi Fixed Asset</h2>
+      <p class="fixedasset-sync-progress-message" id="fixedAssetSyncProgressMessage" aria-live="polite">
+        Menyiapkan proses sinkronisasi...
+      </p>
+      <div class="fixedasset-sync-progress-track" id="fixedAssetSyncProgressTrack" role="progressbar" aria-label="Progres sinkronisasi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="fixedasset-sync-progress-bar" id="fixedAssetSyncProgressBar"></div>
+      </div>
+      <div class="fixedasset-sync-progress-meta">
+        <span>Progres estimasi</span>
+        <strong id="fixedAssetSyncProgressPercent">0%</strong>
+      </div>
+      <p class="fixedasset-sync-progress-note">Progres merupakan estimasi. Nilai 100% ditampilkan setelah server menyelesaikan sinkronisasi.</p>
+    </section>
   </div>
 
   <script src="../../shared/materialcode-cache.js"></script>

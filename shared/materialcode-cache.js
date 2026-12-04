@@ -261,6 +261,16 @@
         hm: record.hm == null ? "" : record.hm,
         lastServiceDate: String(record.lastServiceDate || "").trim(),
         lastOverhaulDate: String(record.lastOverhaulDate || "").trim(),
+        location: String(record.location || "").trim(),
+        lastServiceInterval: record.lastServiceInterval == null ? "" : record.lastServiceInterval,
+        documents: Array.isArray(record.documents) ? record.documents.map(function (document) {
+          return {
+            timestamp: String(document.timestamp || "").trim(),
+            documentType: String(document.documentType || "").trim(),
+            fileName: String(document.fileName || "").trim(),
+            url: String(document.url || "").trim()
+          };
+        }) : [],
         sheetEditSupported: record.sheetEditSupported === true
       };
       ["sheetFields", "sheetDisplays", "sheetFieldTypes"].forEach(function (property) {
