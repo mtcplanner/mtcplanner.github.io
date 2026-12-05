@@ -1,7 +1,7 @@
 const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbyoXmRIQP36JsbaDkQbdnVhNO_WPKrfuyjXbYryyt1bLJNltCA0pdLkJ4Pe6MRP0B8rEQ/exec";
 const STORAGE_KEY_API = "MTC_PMH_GAS_URL";
 const STORAGE_KEY_SNAPSHOT = "MTC_PMH_INPUT_DATA_SNAPSHOT_V3";
-let PMH_SHEETS = [];
+let PMH_SHEETS = []; // Diisi dari backend (Data sheet column "Nama Sheet untuk module pmhistories")
 
 const PMH_MAIN_FIELDS = [
   { key: "equipmentName", label: "Equipment Name", type: "asset-name", editable: true, assetBound: true },
@@ -383,8 +383,10 @@ function renderSheetTabs(sheets) {
 function updateSheetControls() {
   const readOnly = currentSheetIsReadOnly();
   const rigSheet = isRigSheet(currentSheet);
+  const isDev = resolveUserRole().toLowerCase() === "developer";
   document.getElementById("btnAddPmh").hidden = !apiReady || !currentSheet || readOnly;
   document.getElementById("btnCalcSchedule").hidden = !apiReady || !currentSheet || readOnly || !rigSheet;
+  document.getElementById("btnDeleteSchedule").hidden = !apiReady || !currentSheet || readOnly || !rigSheet || !isDev;
 }
 
 async function switchSheet(sheetName) {
@@ -527,8 +529,9 @@ async function saveDetailEdit(rowIndex) {
     if (!Array.isArray(response.records)) throw new Error("Respons server tidak valid.");
     allRecords = response.records;
     dropdownOptions = response.options || dropdownOptions;
-    dataSourceLabel = "Server";
+dataSourceLabel = "Server";
     saveLocalSnapshot(currentSheet);
+    saveToSharedCache();
     Swal.close();
     detailEditMode = null;
     applyFilters();
@@ -807,6 +810,7 @@ async function handleAssetSelection(input) {
     dropdownOptions = response.options || dropdownOptions;
     dataSourceLabel = "Server";
     saveLocalSnapshot(currentSheet);
+    saveToSharedCache();
     applyFilters();
   } catch (error) {
     showToast(`Gagal memperbarui data Fixed Asset: ${error.message}`, "error");
@@ -856,6 +860,7 @@ async function saveCellValue(input, rowIndex, fieldKey) {
     dropdownOptions = response.options || dropdownOptions;
     dataSourceLabel = "Server";
     saveLocalSnapshot(currentSheet);
+    saveToSharedCache();
     applyFilters();
   } catch (error) {
     input.value = previousValue;
@@ -888,6 +893,7 @@ async function deleteRecord(rowIndex) {
     allRecords = response.records;
     dataSourceLabel = "Server";
     saveLocalSnapshot(currentSheet);
+    saveToSharedCache();
     Swal.close();
     applyFilters();
     showToast("Baris PM History berhasil dihapus.", "success");
@@ -915,6 +921,93 @@ async function loadData(forceRefresh = false) {
   const sheetName = currentSheet;
   const requestId = ++pmhLoadRequestId;
   pmhLoadError = "";
+  
+  if (!window.MTCPmHistoriesCache) {
+    console.warn("MTCPmHistoriesCache not available, falling back to localStorage");
+    return loadDataLegacy(forceRefresh);
+  }
+
+  try {
+    // 1. Load from cache (IndexedDB + localStorage fallback) - INSTANT
+    const snapshot = await MTCPmHistoriesCache.loadCatalog({
+      sheet: sheetName,
+      forceRefresh: false,  // Don't force, use cache first
+      fallbackRecords: allRecords
+    });
+    
+    if (snapshot && Array.isArray(snapshot.records)) {
+      allRecords = snapshot.records;
+      dataSourceLabel = snapshot.stale ? "Cache browser (stale)" : "Cache browser";
+      applyFilters();
+      apiReady = true;
+      sheetReadOnly = false;
+      updateSheetControls();
+      
+      // If cache is fresh and not forceRefresh, return early
+      if (!snapshot.stale && !forceRefresh) {
+        return;
+      }
+    }
+    
+    // 2. Background sync (non-blocking) - ALWAYS run if no cache or forceRefresh or stale
+    const shouldSync = forceRefresh || !snapshot || snapshot.stale;
+    if (shouldSync) {
+      syncInBackground(sheetName, requestId);
+    }
+  } catch (error) {
+    console.error("Cache load failed, falling back to legacy:", error);
+    return loadDataLegacy(forceRefresh);
+  }
+}
+
+async function syncInBackground(sheetName, requestId) {
+  try {
+    const response = await callGasApi({
+      action: "getData",
+      sheet: sheetName,
+      forceRefresh: true
+    });
+    if (requestId !== pmhLoadRequestId || currentSheet !== sheetName) return;
+    validatePmhResponse(response, sheetName);
+    if (!Array.isArray(response.records)) throw new Error("Respons server tidak valid.");
+    
+    allRecords = response.records;
+    dropdownOptions = response.options || dropdownOptions;
+    sheetReadOnly = Boolean(response.readOnly);
+    dataSourceLabel = "Server";
+    apiReady = true;
+    pmhLoadError = "";
+    renderSheetTabs(response.sheets);
+    
+    // Auto-select first sheet if currentSheet is empty
+    if (!currentSheet && response.sheets && response.sheets.length > 0) {
+      currentSheet = response.sheets[0];
+    }
+    
+    updateSheetControls();
+    
+    // Save to shared cache
+    if (window.MTCPmHistoriesCache) {
+      await MTCPmHistoriesCache.saveCatalog(allRecords);
+    }
+    
+    applyFilters();
+    if (requestId === pmhLoadRequestId) {
+      showToast(`Data ${currentSheet} berhasil diperbarui.`, "success");
+    }
+  } catch (error) {
+    if (requestId !== pmhLoadRequestId || currentSheet !== sheetName) return;
+    console.error("Background sync PMH error:", error);
+    pmhLoadError = error.message;
+    showToast(`Sinkronisasi gagal: ${error.message}`, "error", "Sinkronisasi Gagal");
+  }
+}
+
+// Legacy fallback for browsers without IndexedDB or if shared cache fails
+function loadDataLegacy(forceRefresh = false) {
+  const sheetName = currentSheet;
+  const requestId = ++pmhLoadRequestId;
+  pmhLoadError = "";
   const hasCache = restoreLocalSnapshot(sheetName);
   if (hasCache) {
     dataSourceLabel = "Cache browser";
@@ -935,12 +1028,11 @@ async function loadData(forceRefresh = false) {
   updateSheetControls();
   if (forceRefresh) showToast(`Memuat data ${sheetName}...`, "info");
 
-  try {
-    const response = await callGasApi({
-      action: "getData",
-      sheet: sheetName,
-      forceRefresh: Boolean(forceRefresh)
-    });
+  callGasApi({
+    action: "getData",
+    sheet: sheetName,
+    forceRefresh: Boolean(forceRefresh)
+  }).then(response => {
     if (requestId !== pmhLoadRequestId || currentSheet !== sheetName) return;
     validatePmhResponse(response, sheetName);
     if (!Array.isArray(response.records)) throw new Error("Respons server tidak valid.");
@@ -952,10 +1044,13 @@ async function loadData(forceRefresh = false) {
     pmhLoadError = "";
     renderSheetTabs(response.sheets);
     updateSheetControls();
-    if (currentSheet) saveLocalSnapshot(currentSheet);
+    if (currentSheet) {
+      saveLocalSnapshot(currentSheet);
+      saveToSharedCache();
+    }
     applyFilters();
     if (forceRefresh) showToast(`Data ${currentSheet} berhasil diperbarui.`, "success");
-  } catch (error) {
+  }).catch(error => {
     if (requestId !== pmhLoadRequestId || currentSheet !== sheetName) return;
     console.error("Load PMH error:", error);
     pmhLoadError = error.message;
@@ -970,7 +1065,7 @@ async function loadData(forceRefresh = false) {
       updateSheetControls();
       showToast(`Cache ditampilkan, tetapi sinkronisasi gagal: ${error.message}`, "error", "Sinkronisasi Gagal");
     }
-  }
+  });
 }
 
 function restoreLocalSnapshot(sheetName) {
@@ -997,6 +1092,26 @@ function saveLocalSnapshot(sheetName) {
     }));
   } catch (error) {
     console.warn("Cache PMH tidak dapat disimpan.", error);
+  }
+}
+
+// Shared cache helpers (non-blocking)
+async function saveToSharedCache() {
+  if (!window.MTCPmHistoriesCache || !allRecords.length) return;
+  try {
+    await MTCPmHistoriesCache.saveCatalog(allRecords);
+  } catch (error) {
+    console.warn("Gagal simpan ke shared cache PMH:", error);
+  }
+}
+
+async function clearSharedCache() {
+  if (!window.MTCPmHistoriesCache) return;
+  try {
+    const db = await window.MTCPmHistoriesCache.getSnapshot?.();
+    // Could implement clear if needed
+  } catch (error) {
+    console.warn("Gagal hapus shared cache PMH:", error);
   }
 }
 
@@ -1076,6 +1191,85 @@ async function submitCalculateSchedule(event) {
   } catch (error) {
     Swal.close();
     Swal.fire({ icon: "error", title: "Gagal Calculate", text: error.message });
+  }
+}
+
+function closeCalculateScheduleModal() {
+  document.getElementById("calcScheduleModal").classList.remove("active");
+  currentCalcRigSheet = null;
+}
+
+// DELETE SCHEDULE FUNCTIONS
+let currentDeleteRigSheet = null;
+
+function openDeleteScheduleModal(rigSheet) {
+  if (!rigSheet) return;
+  if (resolveUserRole().toLowerCase() !== "developer") {
+    showToast("Hanya developer yang bisa akses Delete Schedule.", "error");
+    return;
+  }
+  currentDeleteRigSheet = rigSheet;
+  
+  document.getElementById("delSheetName").value = rigSheet;
+  const today = new Date();
+  document.getElementById("delStartDate").value = today.toISOString().slice(0, 10);
+  document.getElementById("delEndDate").value = today.toISOString().slice(0, 10);
+  
+  document.getElementById("deleteScheduleModal").classList.add("active");
+}
+
+function closeDeleteScheduleModal() {
+  document.getElementById("deleteScheduleModal").classList.remove("active");
+  currentDeleteRigSheet = null;
+}
+
+async function submitDeleteSchedule(event) {
+  event.preventDefault();
+  const rigSheet = currentDeleteRigSheet;
+  if (!rigSheet) return showToast("Sheet rig tidak ditemukan.", "error");
+  
+  const startDate = document.getElementById("delStartDate").value;
+  const endDate = document.getElementById("delEndDate").value;
+  if (!startDate || !endDate) {
+    return showToast("Start Date dan End Date wajib diisi.", "error");
+  }
+  if (endDate < startDate) {
+    return showToast("End Date tidak boleh lebih awal dari Start Date.", "error");
+  }
+  
+  closeDeleteScheduleModal();
+  showSaveLoading("Menghapus jadwal PM untuk " + rigSheet);
+  
+  try {
+    const response = await callGasApi({
+      action: "deleteSchedule",
+      sheet: rigSheet,
+      startDate: startDate,
+      endDate: endDate
+    });
+    
+    Swal.close();
+    
+    let msg = response.message || "Delete Schedule berhasil.";
+    if (response.deletedCount !== undefined) {
+      msg += ` (${response.deletedCount} baris dihapus)`;
+    }
+    
+    Swal.fire({
+      icon: "success",
+      title: "Berhasil",
+      html: msg.replace(/\n/g, "<br>"),
+      confirmButtonText: "OK"
+    });
+    
+    // Refresh data jika perlu
+    if (currentSheet === rigSheet) {
+      loadData(true);
+    }
+    
+  } catch (error) {
+    Swal.close();
+    Swal.fire({ icon: "error", title: "Gagal Delete Schedule", text: error.message });
   }
 }
 

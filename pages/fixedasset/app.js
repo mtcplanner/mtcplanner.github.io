@@ -722,7 +722,7 @@ function renderFixedAssetDetailField(field, editing) {
     ? `<span class="code-mono">${escapeHtml(text)}</span>`
     : escapeHtml(text);
   const readOnlyHint = editing && !field.editable
-    ? '<small class="fixedasset-readonly-note"><i class="bi bi-lock"></i> Rumus Excel · hanya baca</small>'
+    ? '<small class="fixedasset-readonly-note"><i class="bi bi-lock"></i> Formula</small>'
     : "";
   return `<div class="meta-item fixedasset-metric-card"><span>${escapeHtml(header)}</span><strong>${formatted}</strong>${readOnlyHint}</div>`;
 }

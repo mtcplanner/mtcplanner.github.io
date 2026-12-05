@@ -27,7 +27,7 @@
       <button type="button" class="btn btn-ghost" id="btnApiConfig" style="display:none;" onclick="openApiConfigModal()">
         <i class="bi bi-link-45deg"></i> API URL
       </button>
-      <button type="button" class="btn btn-ghost" onclick="loadData(true)" title="Muat ulang data PM Histories">
+<button type="button" class="btn btn-ghost" onclick="loadData(true)" title="Muat ulang data PM Histories">
         <i class="bi bi-arrow-clockwise"></i> Refresh
       </button>
       <button type="button" class="btn btn-ghost" onclick="exportToExcel()">
@@ -96,6 +96,9 @@
           </button>
         </div>
         <div class="detail-head-actions">
+          <button type="button" class="btn btn-danger" id="btnDeleteSchedule" hidden onclick="openDeleteScheduleModal(currentSheet)">
+            <i class="bi bi-trash"></i> Delete Schedule
+          </button>
           <button type="button" class="btn btn-primary" id="btnCalcSchedule" hidden onclick="openCalculateScheduleModal(currentSheet)">
             <i class="bi bi-calculator"></i> Calculate Schedule
           </button>
@@ -180,6 +183,39 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost" onclick="closeCalculateScheduleModal()">Batal</button>
           <button type="submit" class="btn btn-primary"><i class="bi bi-calculator"></i> Jalankan Calculate</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- DELETE SCHEDULE MODAL -->
+  <div class="modal-backdrop" id="deleteScheduleModal" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="deleteScheduleModalTitle">
+      <header class="modal-header">
+        <h3 id="deleteScheduleModalTitle"><i class="bi bi-trash"></i> Delete Schedule PM</h3>
+        <button type="button" class="modal-close" onclick="closeDeleteScheduleModal()" aria-label="Tutup">&times;</button>
+      </header>
+      <form id="deleteScheduleForm" onsubmit="submitDeleteSchedule(event)">
+        <div class="modal-body">
+          <div class="form-field">
+            <label>Sheet Rig (Lokasi)</label>
+            <input type="text" id="delSheetName" readonly style="background:#f8fafc; color:#64748b;" />
+          </div>
+          <div class="form-field">
+            <label for="delStartDate">Start Date <span class="required">*</span></label>
+            <input type="date" id="delStartDate" class="ctrl-input" required />
+          </div>
+          <div class="form-field">
+            <label for="delEndDate">End Date <span class="required">*</span></label>
+            <input type="date" id="delEndDate" class="ctrl-input" required />
+          </div>
+          <div class="alert alert-warning" style="margin-top: 12px; padding: 10px; background: #fff3cd; border: 1px solid #ffc107; border-radius: 6px; font-size: 11px;">
+            <strong>Peringatan:</strong> Tindakan ini akan menghapus jadwal PM pada periode yang dipilih. Pastikan data benar sebelum melanjutkan.
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeDeleteScheduleModal()">Batal</button>
+          <button type="submit" class="btn btn-danger"><i class="bi bi-trash"></i> Hapus Schedule</button>
         </div>
       </form>
     </div>

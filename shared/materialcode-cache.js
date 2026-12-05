@@ -8,6 +8,9 @@
   const FIXED_ASSET_CATALOG_KEY = "MTC_SHARED_FIXED_ASSET_CATALOG_V2";
   const FIXED_ASSET_API_STORAGE_KEY = "MTC_FIXED_ASSET_GAS_URL";
   const DEFAULT_FIXED_ASSET_API_URL = "https://script.google.com/macros/s/AKfycbwtezzQFRiqUdN6FrzJ1KF-3uN-AR8kNAG_vl3KnI5zcwm8ZXa7hgtEhEc-sJ8nNsf90w/exec";
+  const PMH_CATALOG_KEY = "MTC_SHARED_PMH_CATALOG_V1";
+  const PMH_API_STORAGE_KEY = "MTC_PMH_GAS_URL";
+  const DEFAULT_PMH_API_URL = "https://script.google.com/macros/s/AKfycbyx6AJxSK14IgU0tPyC25--L7QnJmvc-Xvse_waTG7JcmM9Z_o2tIPosHzHGlm_c5SF/exec";
   const CACHE_MAX_AGE = 15 * 60 * 1000;
 
   function openDatabase() {
@@ -363,6 +366,104 @@
     }
   }
 
+  // PM Histories Cache
+  function normalizePmhRecords(records) {
+    return records.map(function (record) {
+      const fields = record.fields || {};
+      return {
+        rowIndex: Number(record.rowIndex) || null,
+        fields: {
+          equipmentNo: String(fields.equipmentNo || "").trim(),
+          equipmentName: String(fields.equipmentName || "").trim(),
+          type: String(fields.type || "").trim(),
+          serialNo: String(fields.serialNo || "").trim(),
+          manufacturer: String(fields.manufacturer || "").trim(),
+          hm: fields.hm == null ? "" : fields.hm,
+          lastServiceDate: String(fields.lastServiceDate || "").trim(),
+          lastOverhaulDate: String(fields.lastOverhaulDate || "").trim(),
+          location: String(fields.location || "").trim(),
+          description: String(fields.description || "").trim(),
+          status: String(fields.status || "").trim()
+        }
+      };
+    }).filter(function (record) {
+      return record.fields.equipmentNo || record.fields.equipmentName;
+    });
+  }
+
+  function makePmhSnapshot(records, source, updatedAt) {
+    return {
+      key: PMH_CATALOG_KEY,
+      source: source,
+      updatedAt: Number(updatedAt) || Date.now(),
+      records: normalizePmhRecords(records)
+    };
+  }
+
+  async function getPmhSnapshot() {
+    const snapshot = await readEntry(PMH_CATALOG_KEY);
+    return snapshot && Array.isArray(snapshot.records) ? snapshot : null;
+  }
+
+  async function savePmhCatalog(records) {
+    const snapshot = makePmhSnapshot(records, "pmhistories", Date.now());
+    await writeEntry(snapshot);
+    return snapshot;
+  }
+
+  async function seedPmhCatalog(records, updatedAt) {
+    const existing = await getPmhSnapshot();
+    if (existing) return existing;
+    const snapshot = makePmhSnapshot(records, "legacy", updatedAt);
+    await writeEntry(snapshot);
+    return snapshot;
+  }
+
+  function getPmhApiUrl() {
+    try {
+      const saved = (global.localStorage.getItem(PMH_API_STORAGE_KEY) || "").trim();
+      if (saved) return saved;
+    } catch (error) {
+      console.warn("URL API PM Histories di localStorage tidak dapat dibaca.", error);
+    }
+    return DEFAULT_PMH_API_URL;
+  }
+
+  async function loadPmhCatalog(options) {
+    const settings = options || {};
+    let snapshot = await getPmhSnapshot();
+    if (!snapshot && Array.isArray(settings.fallbackRecords) && settings.fallbackRecords.length) {
+      snapshot = await seedPmhCatalog(settings.fallbackRecords, settings.fallbackUpdatedAt);
+    }
+
+    const isFresh = snapshot &&
+      snapshot.source !== "legacy" &&
+      Date.now() - Number(snapshot.updatedAt || 0) <= CACHE_MAX_AGE;
+    if (snapshot && isFresh && !settings.forceRefresh) {
+      return Object.assign({}, snapshot, { stale: false });
+    }
+
+    try {
+      const response = await global.fetch(getPmhApiUrl(), {
+        method: "POST",
+        mode: "cors",
+        redirect: "follow",
+        credentials: "omit",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "getData", sheet: settings.sheet, forceRefresh: Boolean(settings.forceRefresh) })
+      });
+      if (!response.ok) throw new Error("GAS PM Histories mengembalikan HTTP " + response.status + ".");
+      const data = await response.json();
+      if (data.status !== "success" || !Array.isArray(data.records)) {
+        throw new Error(data.message || "Respons GAS tidak menyertakan daftar PM Histories.");
+      }
+      return Object.assign(await savePmhCatalog(data.records), { stale: false });
+    } catch (error) {
+      if (snapshot) return Object.assign({}, snapshot, { stale: true, error: error.message });
+      throw error;
+    }
+  }
+
   global.MTCMaterialCatalogCache = Object.freeze({
     getSnapshot: getSnapshot,
     loadCatalog: loadCatalog,
@@ -374,5 +475,11 @@
     loadCatalog: loadFixedAssetCatalog,
     saveCatalog: saveFixedAssetCatalog,
     seedCatalog: seedFixedAssetCatalog
+  });
+  global.MTCPmHistoriesCache = Object.freeze({
+    getSnapshot: getPmhSnapshot,
+    loadCatalog: loadPmhCatalog,
+    saveCatalog: savePmhCatalog,
+    seedCatalog: seedPmhCatalog
   });
 })(window);
