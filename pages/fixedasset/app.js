@@ -8,6 +8,7 @@ const FIXED_ASSET_FIELDS = [
   "equipmentName",
   "type",
   "serialNo",
+  "specification",
   "manufacturer",
   "hm",
   "lastServiceDate",
@@ -18,6 +19,7 @@ const FIXED_ASSET_FIELD_HEADERS = {
   equipmentName: "Equipment Name",
   type: "Type",
   serialNo: "Serial No",
+  specification: "Specification",
   manufacturer: "Manufacture",
   hm: "HM",
   lastServiceDate: "Last Service Date",
@@ -28,6 +30,7 @@ const FIXED_ASSET_TEXT_HEADERS = new Set([
   "Equipment Name",
   "Type",
   "Serial No",
+  "Specification",
   "Manufacture"
 ]);
 const FIXED_ASSET_EDITABLE_HEADERS = new Set([
@@ -41,7 +44,7 @@ const FIXED_ASSET_DETAIL_CATEGORIES = [
     title: "Informasi Aset",
     icon: "bi-info-circle",
     headers: [
-      "Equipment No", "Equipment Name", "Type", "Serial No", "Manufacture",
+      "Equipment No", "Equipment Name", "Type", "Serial No", "Specification", "Manufacture",
       "Date Of Asset Purchase", "Lokasi", "HM", "Standby Hrs (SB)", "Calendar Hrs (CT)"
     ]
   },
@@ -451,6 +454,7 @@ function renderAssetList() {
     const active = key === selectedFixedAssetKey;
     const type = String(record.type || "").trim();
     const hm = record.hm === "" || record.hm == null ? "-" : String(record.hm);
+    const spec = record.specification ? ` • Spec: ${escapeHtml(record.specification)}` : "";
     return `
       <button type="button" class="mr-card-item fixedasset-asset-card ${active ? "active" : ""}"
         data-asset-key="${escapeHtml(key)}" aria-pressed="${active}"
@@ -460,7 +464,7 @@ function renderAssetList() {
           ${type ? `<span class="pill-badge pill-info">${escapeHtml(type)}</span>` : ""}
         </div>
         <div class="mr-eq">${escapeHtml(record.equipmentName || "Tanpa Nama")}</div>
-        <div class="mr-sub">Serial: ${escapeHtml(record.serialNo || "-")} • HM: ${escapeHtml(hm)}</div>
+        <div class="mr-sub">Serial: ${escapeHtml(record.serialNo || "-")}${spec} • HM: ${escapeHtml(hm)}</div>
       </button>
     `;
   }).join("");
@@ -780,6 +784,7 @@ function renderAssetRow(record, index) {
       <td><strong>${escapeHtml(record.equipmentName)}</strong></td>
       <td><span class="pill-badge pill-info">${escapeHtml(record.type || "-")}</span></td>
       <td>${escapeHtml(record.serialNo)}</td>
+      <td>${escapeHtml(record.specification || "-")}</td>
       <td>${escapeHtml(record.manufacturer)}</td>
       <td>${escapeHtml(record.location || "-")}</td>
       <td class="fixedasset-number-cell">${escapeHtml(record.hm)}</td>

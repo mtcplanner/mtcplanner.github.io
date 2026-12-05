@@ -260,6 +260,7 @@
         equipmentName: String(record.equipmentName || "").trim(),
         type: String(record.type || "").trim(),
         serialNo: String(record.serialNo || "").trim(),
+        specification: String(record.specification || "").trim(),
         manufacturer: String(record.manufacturer || "").trim(),
         hm: record.hm == null ? "" : record.hm,
         lastServiceDate: String(record.lastServiceDate || "").trim(),
