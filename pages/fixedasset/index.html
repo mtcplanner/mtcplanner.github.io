@@ -77,6 +77,12 @@
             <button type="button" class="tab-btn" id="tabBtnAssetDetail" role="tab" aria-selected="false" aria-controls="viewAssetDetail" onclick="switchFixedAssetView('detail')">
               <i class="bi bi-card-checklist"></i> Detail
             </button>
+            <button type="button" class="tab-btn" id="tabBtnAssetParts" role="tab" aria-selected="false" aria-controls="viewAssetParts" onclick="switchFixedAssetView('parts')">
+              <i class="bi bi-box-seam"></i> Parts
+            </button>
+            <button type="button" class="tab-btn" id="tabBtnAssetMaintenance" role="tab" aria-selected="false" aria-controls="viewAssetMaintenance" onclick="switchFixedAssetView('maintenance')">
+              <i class="bi bi-tools"></i> Maintenance Record
+            </button>
           </div>
           <div class="active-mr-label" id="activeAssetInfo">Semua Fixed Asset</div>
         </div>
@@ -138,6 +144,18 @@
         <div class="view-section" id="viewAssetDetail" role="tabpanel" aria-labelledby="tabBtnAssetDetail">
           <div class="fixedasset-detail-scroll" id="fixedAssetDetailBody">
             <div class="empty-box">Pilih equipment pada panel kiri untuk melihat detailnya.</div>
+          </div>
+        </div>
+
+        <div class="view-section" id="viewAssetParts" role="tabpanel" aria-labelledby="tabBtnAssetParts">
+          <div class="fixedasset-parts-scroll" id="fixedAssetPartsBody">
+            <div class="empty-box">Pilih equipment pada panel kiri untuk melihat history parts.</div>
+          </div>
+        </div>
+
+        <div class="view-section" id="viewAssetMaintenance" role="tabpanel" aria-labelledby="tabBtnAssetMaintenance">
+          <div class="fixedasset-maintenance-scroll" id="fixedAssetMaintenanceBody">
+            <div class="empty-box">Pilih equipment pada panel kiri untuk melihat maintenance record.</div>
           </div>
         </div>
       </section>

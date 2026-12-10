@@ -481,23 +481,41 @@ function selectFixedAssetByKey(key) {
 
 function switchFixedAssetView(view) {
   const showAll = view === "all";
-  currentFixedAssetView = showAll ? "all" : "detail";
+  const showParts = view === "parts";
+  const showMaintenance = view === "maintenance";
+  currentFixedAssetView = showAll ? "all" : (showParts ? "parts" : (showMaintenance ? "maintenance" : "detail"));
   document.getElementById("tabBtnAllAssets").classList.toggle("active", showAll);
-  document.getElementById("tabBtnAssetDetail").classList.toggle("active", !showAll);
+  document.getElementById("tabBtnAssetDetail").classList.toggle("active", !showAll && !showParts && !showMaintenance);
+  document.getElementById("tabBtnAssetParts").classList.toggle("active", showParts);
+  document.getElementById("tabBtnAssetMaintenance").classList.toggle("active", showMaintenance);
   document.getElementById("tabBtnAllAssets").setAttribute("aria-selected", String(showAll));
-  document.getElementById("tabBtnAssetDetail").setAttribute("aria-selected", String(!showAll));
+  document.getElementById("tabBtnAssetDetail").setAttribute("aria-selected", String(!showAll && !showParts && !showMaintenance));
+  document.getElementById("tabBtnAssetParts").setAttribute("aria-selected", String(showParts));
+  document.getElementById("tabBtnAssetMaintenance").setAttribute("aria-selected", String(showMaintenance));
   document.getElementById("viewAllAssets").classList.toggle("active", showAll);
-  document.getElementById("viewAssetDetail").classList.toggle("active", !showAll);
+  document.getElementById("viewAssetDetail").classList.toggle("active", !showAll && !showParts && !showMaintenance);
+  document.getElementById("viewAssetParts").classList.toggle("active", showParts);
+  document.getElementById("viewAssetMaintenance").classList.toggle("active", showMaintenance);
   if (showAll) {
     const tableScroll = document.querySelector(".fixedasset-table-scroll");
     if (tableScroll) tableScroll.scrollLeft = 0;
   }
   document.getElementById("activeAssetInfo").textContent = showAll
     ? "Semua Fixed Asset"
-    : getSelectedFixedAsset()
-      ? `Detail Aset: ${getSelectedFixedAsset().equipmentNo || getSelectedFixedAsset().equipmentName || "-"}`
-      : "Detail Fixed Asset";
-  if (!showAll) renderFixedAssetDetail();
+    : showParts
+      ? `Parts History: ${getSelectedFixedAsset()?.equipmentNo || getSelectedFixedAsset()?.equipmentName || "-"}`
+      : showMaintenance
+        ? `Maintenance Record: ${getSelectedFixedAsset()?.equipmentNo || getSelectedFixedAsset()?.equipmentName || "-"}`
+        : getSelectedFixedAsset()
+          ? `Detail Aset: ${getSelectedFixedAsset().equipmentNo || getSelectedFixedAsset().equipmentName || "-"}`
+          : "Detail Fixed Asset";
+  if (showParts) {
+    renderFixedAssetParts();
+  } else if (showMaintenance) {
+    renderFixedAssetMaintenance();
+  } else if (!showAll) {
+    renderFixedAssetDetail();
+  }
 }
 
 function getSelectedFixedAsset() {
@@ -1170,3 +1188,425 @@ document.addEventListener("DOMContentLoaded", async () => {
   const hasCache = await restoreFixedAssetSnapshot();
   loadFixedAssets(false, hasCache);
 });
+
+// ============================================================
+// PARTS TAB - History Parts dari Material Request
+// ============================================================
+const MR_API_KEY = "MTC_MATERIAL_REQUEST_GAS_URL";
+const DEFAULT_MR_API_URL = "https://script.google.com/macros/s/AKfycbzXTiknzZQk5KULVx7SQui7ur2QYgIy81pTvmTGtXH_I-pTKb2Vf6TzdrNaYeUElExF/exec";
+
+let mrPartsCache = null;
+let mrPartsCacheTime = 0;
+const MR_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+function getMrApiUrl() {
+  const saved = (localStorage.getItem(MR_API_KEY) || "").trim();
+  if (saved && !saved.includes("GANTI_DENGAN_ID_DEPLOYMENT")) return saved;
+  return DEFAULT_MR_API_URL;
+}
+
+async function callMrApi(payload) {
+  const url = getMrApiUrl();
+  if (!url || url.includes("GANTI_DENGAN_ID_DEPLOYMENT")) {
+    throw new Error("Material Request API URL belum dikonfigurasi.");
+  }
+
+  const response = await fetch(url, {
+    method: "POST",
+    mode: "cors",
+    redirect: "follow",
+    credentials: "omit",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload)
+  });
+
+  const text = await response.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (_) {
+    throw new Error("Respons Material Request API bukan JSON valid.");
+  }
+  if (!response.ok) throw new Error(`Permintaan MR gagal (${response.status}).`);
+  if (data.status === "error" || data.success === false) {
+    throw new Error(data.message || "Material Request API melaporkan kegagalan.");
+  }
+  return data;
+}
+
+async function loadMrPartsData(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && mrPartsCache && (now - mrPartsCacheTime < MR_CACHE_TTL)) {
+    return mrPartsCache;
+  }
+
+  try {
+    const response = await callMrApi({ action: "getData", forceRefresh: Boolean(forceRefresh) });
+    if (!Array.isArray(response.records)) throw new Error("Respons Material Request tidak valid.");
+    mrPartsCache = response.records;
+    mrPartsCacheTime = Date.now();
+    return mrPartsCache;
+  } catch (error) {
+    console.error("Failed to load MR parts data:", error);
+    if (mrPartsCache) return mrPartsCache;
+    throw error;
+  }
+}
+
+function filterPartsByEquipment(equipmentNo, equipmentName) {
+  if (!mrPartsCache) return [];
+  const equipNo = String(equipmentNo || "").trim().toLowerCase();
+  const equipName = String(equipmentName || "").trim().toLowerCase();
+  
+  return mrPartsCache.filter(item => {
+    const itemEquipNo = String(item.equipmentNo || "").trim().toLowerCase();
+    const itemEquipName = String(item.equipmentName || "").trim().toLowerCase();
+    const status = String(item.status || "").trim().toLowerCase();
+    const materialCondition = String(item.materialCondition || "").trim().toLowerCase();
+    
+    // Filter: status Close ATAU materialCondition On Stock (sudah terpakai)
+    const isUsed = status === "close" || materialCondition === "on stock";
+    
+    return isUsed && (itemEquipNo === equipNo || itemEquipName === equipName);
+  });
+}
+
+function renderFixedAssetParts() {
+  const container = document.getElementById("fixedAssetPartsBody");
+  if (!container) return;
+  
+  const record = getSelectedFixedAsset();
+  if (!record) {
+    container.innerHTML = '<div class="empty-box">Pilih equipment pada panel kiri untuk melihat history parts.</div>';
+    return;
+  }
+
+  // Show loading
+  container.innerHTML = '<div class="empty-box">Memuat history parts...</div>';
+
+  loadMrPartsData(false).then(parts => {
+    const filteredParts = filterPartsByEquipment(record.equipmentNo, record.equipmentName);
+    
+    if (!filteredParts.length) {
+      container.innerHTML = `
+        <div class="empty-box">
+          <i class="bi bi-box-seam" style="font-size: 2rem; color: var(--text-muted); display: block; margin-bottom: 8px;"></i>
+          Tidak ada history parts untuk equipment ini.<br>
+          <small>Parts akan muncul ketika Material Request dengan status Close atau materialCondition On Stock tercatat untuk equipment ini.</small>
+        </div>
+      `;
+      return;
+    }
+
+    // Sort parts by date ascending (oldest first)
+    filteredParts.sort((a, b) => {
+      const dateA = a.date ? new Date(a.date) : new Date(0);
+      const dateB = b.date ? new Date(b.date) : new Date(0);
+      return dateA - dateB;
+    });
+
+    // Group by No MR
+    const grouped = {};
+    filteredParts.forEach(part => {
+      const noMr = part.noMr || "-";
+      if (!grouped[noMr]) grouped[noMr] = [];
+      grouped[noMr].push(part);
+    });
+
+    const noMrList = Object.keys(grouped).sort((a, b) => {
+      const firstA = grouped[a][0]?.date || "";
+      const firstB = grouped[b][0]?.date || "";
+      return String(firstA).localeCompare(String(firstB));
+    });
+
+    let html = `
+      <div class="fixedasset-parts-table-container">
+        <table class="mr-table fixedasset-parts-table">
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>No MR</th>
+              <th>Tanggal</th>
+              <th>Material Code</th>
+              <th>Item Name</th>
+              <th>Size</th>
+              <th>Qty</th>
+              <th>Unit</th>
+              <th>Condition</th>
+              <th class="text-center">Status</th>
+              <th class="text-center">Qty Received</th>
+              <th class="text-center">Remaining</th>
+              <th>No PR</th>
+              <th>Remarks</th>
+            </tr>
+          </thead>
+          <tbody>
+    `;
+
+    let rowNum = 1;
+    noMrList.forEach(noMr => {
+      const parts = grouped[noMr];
+      // Sort parts within each MR by date ascending
+      parts.sort((a, b) => {
+        const dateA = a.date ? new Date(a.date) : new Date(0);
+        const dateB = b.date ? new Date(b.date) : new Date(0);
+        return dateA - dateB;
+      });
+      parts.forEach((part, idx) => {
+        const date = part.date ? String(part.date).slice(0, 10) : "-";
+        const condition = part.materialCondition || "-";
+        const status = part.status || "-";
+        const statusClass = status.toLowerCase() === "close" ? "status-close" : 
+                           status.toLowerCase() === "open" ? "status-open" : "";
+        const conditionClass = condition.toLowerCase() === "on stock" ? "condition-onstock" : "";
+        
+        html += `
+          <tr>
+            <td>${rowNum++}</td>
+            <td><strong>${escapeHtml(noMr)}</strong></td>
+            <td>${escapeHtml(date)}</td>
+            <td>${escapeHtml(part.materialNo || "-")}</td>
+            <td>${escapeHtml(part.itemName || "-")}</td>
+            <td>${escapeHtml(part.itemSize || "-")}</td>
+            <td class="text-center">${escapeHtml(part.qty || 0)}</td>
+            <td>${escapeHtml(part.unit || "-")}</td>
+            <td class="${conditionClass}">${escapeHtml(condition)}</td>
+            <td class="${statusClass}">${escapeHtml(status)}</td>
+            <td class="text-center">${escapeHtml(part.qtyReceived || 0)}</td>
+            <td class="text-center">${escapeHtml(part.remainingQty || 0)}</td>
+            <td>${escapeHtml(part.noPr || "-")}</td>
+            <td>${escapeHtml(part.remarks || "-")}</td>
+          </tr>
+        `;
+      });
+    });
+
+    html += `
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    container.innerHTML = html;
+  }).catch(error => {
+    console.error("Error rendering parts:", error);
+    container.innerHTML = `<div class="empty-box error">Gagal memuat data parts: ${escapeHtml(error.message)}</div>`;
+  });
+}
+
+// ============================================================
+// MAINTENANCE RECORD TAB - History dari Work Order
+// ============================================================
+const WO_API_KEY = "MTC_WORKORDER_GAS_URL";
+const DEFAULT_WO_API_URL = "https://script.google.com/macros/s/AKfycby1Gs4UUB2lHwIqDFZ0_ZIHq5bnfyup8DtyQgkTIUBnOTlSclwjsPkM_kQX5snJ57Iaqw/exec";
+
+let woMaintenanceCache = null;
+let woMaintenanceCacheTime = 0;
+const WO_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+function getWoApiUrl() {
+  const saved = (localStorage.getItem(WO_API_KEY) || "").trim();
+  if (saved && !saved.includes("GANTI_DENGAN_ID_DEPLOYMENT")) return saved;
+  return DEFAULT_WO_API_URL;
+}
+
+async function callWoApi(payload) {
+  const url = getWoApiUrl();
+  if (!url || url.includes("GANTI_DENGAN_ID_DEPLOYMENT")) {
+    throw new Error("Work Order API URL belum dikonfigurasi.");
+  }
+
+  const response = await fetch(url, {
+    method: "POST",
+    mode: "cors",
+    redirect: "follow",
+    credentials: "omit",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload)
+  });
+
+  const text = await response.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (_) {
+    throw new Error("Respons Work Order API bukan JSON valid.");
+  }
+  if (!response.ok) throw new Error(`Permintaan WO gagal (${response.status}).`);
+  if (data.status === "error" || data.success === false) {
+    throw new Error(data.message || "Work Order API melaporkan kegagalan.");
+  }
+  return data;
+}
+
+async function loadWoMaintenanceData(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && woMaintenanceCache && (now - woMaintenanceCacheTime < WO_CACHE_TTL)) {
+    return woMaintenanceCache;
+  }
+
+  try {
+    const response = await callWoApi({ action: "getData", forceRefresh: Boolean(forceRefresh) });
+    if (!Array.isArray(response.records)) throw new Error("Respons Work Order tidak valid.");
+    if (response.records.length && !response.records.some(item =>
+      item && item.fields && (Object.prototype.hasOwnProperty.call(item.fields, "WO No") ||
+        Object.prototype.hasOwnProperty.call(item.fields, "Equipment No"))
+    )) {
+      throw new Error("URL yang digunakan bukan API Work Order. Periksa konfigurasi URL Work Order.");
+    }
+    woMaintenanceCache = response.records;
+    woMaintenanceCacheTime = Date.now();
+    return woMaintenanceCache;
+  } catch (error) {
+    console.error("Failed to load WO maintenance data:", error);
+    if (woMaintenanceCache) return woMaintenanceCache;
+    throw error;
+  }
+}
+
+function filterMaintenanceByEquipment(equipmentNo) {
+  if (!woMaintenanceCache) return [];
+  const equipNo = String(equipmentNo || "").trim().toLowerCase();
+  if (!equipNo) return [];
+
+  return woMaintenanceCache.filter(item =>
+    String(getMaintenanceField(item, "Equipment No", ["equipmentNo"]) || "").trim().toLowerCase() === equipNo
+  );
+}
+
+function getMaintenanceField(record, fieldName, aliases = []) {
+  const fields = record && record.fields && typeof record.fields === "object"
+    ? record.fields
+    : record || {};
+  for (const name of [fieldName, ...aliases]) {
+    if (Object.prototype.hasOwnProperty.call(fields, name) && fields[name] != null && fields[name] !== "") {
+      return fields[name];
+    }
+  }
+  return "";
+}
+
+function renderMaintenanceValue(value) {
+  return escapeHtml(value == null || value === "" ? "-" : value);
+}
+
+function renderMaintenanceDate(value) {
+  const match = String(value == null ? "" : value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : renderMaintenanceValue(value);
+}
+
+function printFixedAssetMaintenance() {
+  window.print();
+}
+
+function renderFixedAssetMaintenance() {
+  const container = document.getElementById("fixedAssetMaintenanceBody");
+  if (!container) return;
+
+  const record = getSelectedFixedAsset();
+  if (!record) {
+    container.innerHTML = '<div class="empty-box">Pilih equipment pada panel kiri untuk melihat maintenance record.</div>';
+    return;
+  }
+
+  container.innerHTML = '<div class="empty-box">Memuat maintenance record...</div>';
+  const selectedKey = getFixedAssetKey(record);
+
+  loadWoMaintenanceData(false).then(records => {
+    if (selectedKey !== selectedFixedAssetKey) return;
+    const filteredRecords = filterMaintenanceByEquipment(record.equipmentNo);
+
+    if (!filteredRecords.length) {
+      container.innerHTML = `
+        <div class="empty-box">
+          <i class="bi bi-tools" style="font-size: 2rem; color: var(--text-muted); display: block; margin-bottom: 8px;"></i>
+          Tidak ada maintenance record untuk equipment ini.<br>
+          <small>Record akan muncul ketika Work Order tercatat untuk equipment ini.</small>
+        </div>
+      `;
+      return;
+    }
+
+    filteredRecords.sort((a, b) => {
+      const dateA = getMaintenanceField(a, "Tanggal WO");
+      const dateB = getMaintenanceField(b, "Tanggal WO");
+      return String(dateB).localeCompare(String(dateA));
+    });
+
+    let html = `
+      <header class="fixedasset-maintenance-heading">
+        <div>
+          <h2>Maintenance History</h2>
+          <p>Equipment No: <strong>${escapeHtml(record.equipmentNo || "-")}</strong> · ${escapeHtml(record.equipmentName || "-")}</p>
+          <p>${filteredRecords.length} Work Order</p>
+        </div>
+        <button type="button" class="btn btn-primary no-print" onclick="printFixedAssetMaintenance()">
+          <i class="bi bi-printer"></i> Cetak History
+        </button>
+      </header>
+      <div class="fixedasset-maintenance-records">
+    `;
+
+    filteredRecords.forEach((wo, idx) => {
+      const woNo = getMaintenanceField(wo, "WO No");
+      const status = getMaintenanceField(wo, "Status");
+      const statusClass = String(status).toLowerCase() === "finish" ? "status-finish"
+        : String(status).toLowerCase().indexOf("process") >= 0 ? "status-ongoing"
+          : String(status).toLowerCase() === "open" ? "status-open" : "";
+      const items = Array.isArray(wo.items) ? wo.items : [];
+      const partsRows = items.length
+        ? items.map((part, partIndex) => `
+            <tr>
+              <td>${partIndex + 1}</td>
+              <td>${renderMaintenanceValue(part.mrNo || part["MR No"])}</td>
+              <td>${renderMaintenanceValue(part.materialCode || part["Material Code"])}</td>
+              <td>${renderMaintenanceValue(part.itemName || part["Item Name"])}</td>
+              <td>${renderMaintenanceValue(part.qty)}</td>
+              <td>${renderMaintenanceValue(part.unit)}</td>
+              <td>${renderMaintenanceValue(part.statusBarang || part["Status Barang"])}</td>
+            </tr>
+          `).join("")
+        : '<tr><td colspan="7" class="fixedasset-maintenance-no-parts">Tidak ada parts tercatat untuk Work Order ini.</td></tr>';
+
+      html += `
+        <article class="fixedasset-maintenance-record">
+          <div class="fixedasset-maintenance-record-title">
+            <h3>${idx + 1}. ${renderMaintenanceValue(woNo)}</h3>
+            <span class="${statusClass}">${renderMaintenanceValue(status)}</span>
+          </div>
+          <dl class="fixedasset-maintenance-meta">
+            <div><dt>Tanggal WO</dt><dd>${renderMaintenanceDate(getMaintenanceField(wo, "Tanggal WO"))}</dd></div>
+            <div><dt>Event</dt><dd>${renderMaintenanceValue(getMaintenanceField(wo, "Event"))}</dd></div>
+            <div><dt>Priorities</dt><dd>${renderMaintenanceValue(getMaintenanceField(wo, "Priorities"))}</dd></div>
+            <div><dt>HM</dt><dd>${renderMaintenanceValue(getMaintenanceField(wo, "HM"))}</dd></div>
+            <div><dt>Start Plan</dt><dd>${renderMaintenanceDate(getMaintenanceField(wo, "Start Plan Date"))}</dd></div>
+            <div><dt>Finish Plan</dt><dd>${renderMaintenanceDate(getMaintenanceField(wo, "Finish Plan Date"))}</dd></div>
+            <div><dt>Start Actual</dt><dd>${renderMaintenanceDate(getMaintenanceField(wo, "Start Actual Date"))}</dd></div>
+            <div><dt>Finish Actual</dt><dd>${renderMaintenanceDate(getMaintenanceField(wo, "Finish Actual Date"))}</dd></div>
+            <div><dt>Planning Hours</dt><dd>${renderMaintenanceValue(getMaintenanceField(wo, "Planning Hours"))}</dd></div>
+            <div><dt>Actual Hours</dt><dd>${renderMaintenanceValue(getMaintenanceField(wo, "Actual Hours"))}</dd></div>
+          </dl>
+          <div class="fixedasset-maintenance-description">
+            <div><h4>Work Order Description</h4><p>${renderMaintenanceValue(getMaintenanceField(wo, "Work Order Desciption", ["Work Order Description"]))}</p></div>
+            <div><h4>Problem</h4><p>${renderMaintenanceValue(getMaintenanceField(wo, "Problem"))}</p></div>
+            <div><h4>Detail Activity</h4><p>${renderMaintenanceValue(getMaintenanceField(wo, "Detail Activity"))}</p></div>
+          </div>
+          <h4 class="fixedasset-maintenance-parts-title">Parts</h4>
+          <div class="fixedasset-maintenance-parts-wrap">
+            <table class="fixedasset-maintenance-parts">
+              <thead><tr><th>No</th><th>MR No</th><th>Material Code</th><th>Item Name</th><th>Qty</th><th>Unit</th><th>Status Barang</th></tr></thead>
+              <tbody>${partsRows}</tbody>
+            </table>
+          </div>
+        </article>
+      `;
+    });
+
+    html += "</div>";
+
+    container.innerHTML = html;
+  }).catch(error => {
+    console.error("Error rendering maintenance:", error);
+    container.innerHTML = `<div class="empty-box error">Gagal memuat maintenance record: ${escapeHtml(error.message)}</div>`;
+  });
+}

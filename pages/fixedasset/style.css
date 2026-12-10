@@ -642,3 +642,474 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================
+   PARTS TAB STYLES
+   ============================================================ */
+.fixedasset-parts-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+.fixedasset-parts-summary {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.parts-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 100px;
+}
+
+.parts-stat-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.parts-stat-value {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.fixedasset-parts-table-container {
+  overflow-x: auto;
+}
+
+.fixedasset-parts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.fixedasset-parts-table th,
+.fixedasset-parts-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-color);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.fixedasset-parts-table th {
+  background: var(--bg-body);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.fixedasset-parts-table tbody tr:hover {
+  background: var(--bg-body);
+}
+
+.fixedasset-parts-table .status-close {
+  background: #dcfce7;
+  color: #166534;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-block;
+}
+
+.fixedasset-parts-table .status-open {
+  background: #fef3c7;
+  color: #b45309;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-block;
+}
+
+.fixedasset-parts-table .condition-onstock {
+  background: #dbeafe;
+  color: #1e40af;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-block;
+}
+
+.fixedasset-parts-table .text-center {
+  text-align: center;
+}
+
+.fixedasset-parts-summary {
+  display: flex;
+  gap: 24px;
+  margin-bottom: 16px;
+  padding: 16px 20px;
+  background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
+  border: 1px solid #bae6fd;
+  border-radius: var(--radius-md);
+}
+
+.parts-stat {
+  flex: 1;
+  text-align: center;
+}
+
+.parts-stat-label {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 4px;
+}
+
+.parts-stat-value {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.fixedasset-parts-table-container {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-card);
+}
+
+.fixedasset-parts-table thead th {
+  background: #f8fafc;
+  border-bottom: 2px solid var(--border-color);
+}
+
+.fixedasset-parts-table tbody tr:hover td {
+  background: #f0f9ff;
+}
+
+.empty-box.error {
+  color: #dc2626;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-md);
+  padding: 20px;
+}
+
+/* ============================================================
+   MAINTENANCE RECORD TAB STYLES
+   ============================================================ */
+.fixedasset-maintenance-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+.fixedasset-maintenance-heading,
+.fixedasset-maintenance-record-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fixedasset-maintenance-heading {
+  margin-bottom: 14px;
+}
+
+.fixedasset-maintenance-heading h2,
+.fixedasset-maintenance-heading p,
+.fixedasset-maintenance-record-title h3 {
+  margin: 0 0 4px;
+}
+
+.fixedasset-maintenance-heading p {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.fixedasset-maintenance-records {
+  display: grid;
+  gap: 14px;
+}
+
+.fixedasset-maintenance-record {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+}
+
+.fixedasset-maintenance-record-title {
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.fixedasset-maintenance-record-title h3 {
+  overflow-wrap: anywhere;
+}
+
+.fixedasset-maintenance-record-title .status-finish,
+.fixedasset-maintenance-record-title .status-open,
+.fixedasset-maintenance-record-title .status-ongoing {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.fixedasset-maintenance-record-title .status-finish {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.fixedasset-maintenance-record-title .status-open {
+  color: #b45309;
+  background: #fef3c7;
+}
+
+.fixedasset-maintenance-record-title .status-ongoing {
+  color: #1e40af;
+  background: #dbeafe;
+}
+
+.fixedasset-maintenance-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.fixedasset-maintenance-meta > div {
+  min-width: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg-body);
+}
+
+.fixedasset-maintenance-meta dt,
+.fixedasset-maintenance-description h4,
+.fixedasset-maintenance-parts-title {
+  margin: 0 0 4px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.fixedasset-maintenance-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fixedasset-maintenance-description {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.fixedasset-maintenance-description > div {
+  min-width: 0;
+}
+
+.fixedasset-maintenance-description p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+
+.fixedasset-maintenance-parts-title {
+  margin-bottom: 6px;
+}
+
+.fixedasset-maintenance-parts-wrap {
+  overflow-x: auto;
+}
+
+.fixedasset-maintenance-parts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.fixedasset-maintenance-parts th,
+.fixedasset-maintenance-parts td {
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  text-align: left;
+  vertical-align: top;
+}
+
+.fixedasset-maintenance-parts th {
+  background: var(--bg-body);
+  color: var(--text-muted);
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.fixedasset-maintenance-no-parts {
+  color: var(--text-muted);
+  text-align: center !important;
+}
+
+.fixedasset-maintenance-table-container {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-card);
+}
+
+.fixedasset-maintenance-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.fixedasset-maintenance-table th,
+.fixedasset-maintenance-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-color);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.fixedasset-maintenance-table th {
+  background: var(--bg-body);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.fixedasset-maintenance-table tbody tr:hover {
+  background: var(--bg-body);
+}
+
+.fixedasset-maintenance-table .status-finish {
+  background: #dcfce7;
+  color: #166534;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 9px;
+  font-weight: 700;
+  display: inline-block;
+}
+
+.fixedasset-maintenance-table .status-open {
+  background: #fef3c7;
+  color: #b45309;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 9px;
+  font-weight: 700;
+  display: inline-block;
+}
+
+.fixedasset-maintenance-table .status-ongoing {
+  background: #dbeafe;
+  color: #1e40af;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 9px;
+  font-weight: 700;
+  display: inline-block;
+}
+
+.fixedasset-maintenance-table .text-center {
+  text-align: center;
+}
+
+.fixedasset-maintenance-table-container {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-card);
+}
+
+.fixedasset-maintenance-table thead th {
+  background: #f8fafc;
+  border-bottom: 2px solid var(--border-color);
+}
+
+.fixedasset-maintenance-table tbody tr:hover td {
+  background: #f0f9ff;
+}
+
+.fixedasset-maintenance-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+
+  body,
+  .fixedasset-app {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  .fixedasset-header,
+  .fixedasset-toolbar,
+  .fixedasset-list-panel,
+  .detail-head,
+  .view-section:not(#viewAssetMaintenance),
+  .no-print {
+    display: none !important;
+  }
+
+  .fixedasset-content,
+  .fixedasset-panel,
+  #viewAssetMaintenance,
+  .fixedasset-maintenance-scroll {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .fixedasset-maintenance-record {
+    break-inside: avoid-page;
+    box-shadow: none !important;
+  }
+
+  .fixedasset-maintenance-records {
+    display: block;
+  }
+
+  .fixedasset-maintenance-record + .fixedasset-maintenance-record {
+    margin-top: 10px;
+  }
+
+  .fixedasset-maintenance-parts-wrap {
+    overflow: visible;
+  }
+}
