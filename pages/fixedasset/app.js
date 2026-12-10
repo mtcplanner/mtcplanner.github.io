@@ -1354,11 +1354,13 @@ function renderFixedAssetParts() {
       });
       parts.forEach((part, idx) => {
         const date = part.date ? String(part.date).slice(0, 10) : "-";
-        const condition = part.materialCondition || "-";
-        const status = part.status || "-";
-        const statusClass = status.toLowerCase() === "close" ? "status-close" : 
-                           status.toLowerCase() === "open" ? "status-open" : "";
-        const conditionClass = condition.toLowerCase() === "on stock" ? "condition-onstock" : "";
+        const condition = String(part.materialCondition || "-").trim();
+        const status = String(part.status || "-").trim();
+        const normalizedStatus = status.toLowerCase();
+        const normalizedCondition = condition.toLowerCase();
+        const statusClass = normalizedStatus === "close" ? "status-close" :
+                           normalizedStatus === "open" ? "status-open" : "status-other";
+        const conditionClass = normalizedCondition === "on stock" ? "condition-onstock" : "";
         
         html += `
           <tr>
@@ -1370,8 +1372,14 @@ function renderFixedAssetParts() {
             <td>${escapeHtml(part.itemSize || "-")}</td>
             <td class="text-center">${escapeHtml(part.qty || 0)}</td>
             <td>${escapeHtml(part.unit || "-")}</td>
-            <td class="${conditionClass}">${escapeHtml(condition)}</td>
-            <td class="${statusClass}">${escapeHtml(status)}</td>
+            <td class="text-center">
+              ${conditionClass
+                ? `<span class="${conditionClass}">${escapeHtml(condition)}</span>`
+                : escapeHtml(condition)}
+            </td>
+            <td class="text-center">
+              <span class="${statusClass}">${escapeHtml(status)}</span>
+            </td>
             <td class="text-center">${escapeHtml(part.qtyReceived || 0)}</td>
             <td class="text-center">${escapeHtml(part.remainingQty || 0)}</td>
             <td>${escapeHtml(part.noPr || "-")}</td>

@@ -725,6 +725,9 @@
   font-size: 10px;
   font-weight: 700;
   display: inline-block;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: middle;
 }
 
 .fixedasset-parts-table .status-open {
@@ -735,6 +738,22 @@
   font-size: 10px;
   font-weight: 700;
   display: inline-block;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.fixedasset-parts-table .status-other {
+  background: #f1f5f9;
+  color: #475569;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-block;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: middle;
 }
 
 .fixedasset-parts-table .condition-onstock {
@@ -749,6 +768,14 @@
 
 .fixedasset-parts-table .text-center {
   text-align: center;
+}
+
+.fixedasset-parts-table th:nth-child(10),
+.fixedasset-parts-table td:nth-child(10) {
+  width: 82px;
+  min-width: 82px;
+  text-align: center;
+  vertical-align: middle;
 }
 
 .fixedasset-parts-summary {
