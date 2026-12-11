@@ -1,5 +1,5 @@
 const FIXED_ASSET_API_KEY = "MTC_FIXED_ASSET_GAS_URL";
-const DEFAULT_FIXED_ASSET_API_URL = "https://script.google.com/macros/s/AKfycbwtezzQFRiqUdN6FrzJ1KF-3uN-AR8kNAG_vl3KnI5zcwm8ZXa7hgtEhEc-sJ8nNsf90w/exec";
+const DEFAULT_FIXED_ASSET_API_URL = "https://script.google.com/macros/s/AKfycbzRXY-gcye2yagaqHSRsuulzerhn-YCH00myHEp4og6VyItMsE9-ozJFc5gKHccT2K5SA/exec";
 const FIXED_ASSET_CACHE_KEY = "MTC_FIXED_ASSET_DATA_SNAPSHOT_V1";
 const INITIAL_ASSET_RENDER_LIMIT = 250;
 const FIXED_ASSET_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;

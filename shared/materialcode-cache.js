@@ -7,7 +7,7 @@
   const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbzGRpQ3sA_9Wpga7u2HwNI6rMU7VhlsFSVoE1V3Ppz0hB6I9-puoMi0MByy9m7e3xcjSg/exec";
   const FIXED_ASSET_CATALOG_KEY = "MTC_SHARED_FIXED_ASSET_CATALOG_V2";
   const FIXED_ASSET_API_STORAGE_KEY = "MTC_FIXED_ASSET_GAS_URL";
-  const DEFAULT_FIXED_ASSET_API_URL = "https://script.google.com/macros/s/AKfycbwtezzQFRiqUdN6FrzJ1KF-3uN-AR8kNAG_vl3KnI5zcwm8ZXa7hgtEhEc-sJ8nNsf90w/exec";
+  const DEFAULT_FIXED_ASSET_API_URL = "https://script.google.com/macros/s/AKfycbzRXY-gcye2yagaqHSRsuulzerhn-YCH00myHEp4og6VyItMsE9-ozJFc5gKHccT2K5SA/exec";
   const PMH_CATALOG_KEY = "MTC_SHARED_PMH_CATALOG_V1";
   const PMH_API_STORAGE_KEY = "MTC_PMH_GAS_URL";
   const DEFAULT_PMH_API_URL = "https://script.google.com/macros/s/AKfycbyx6AJxSK14IgU0tPyC25--L7QnJmvc-Xvse_waTG7JcmM9Z_o2tIPosHzHGlm_c5SF/exec";
