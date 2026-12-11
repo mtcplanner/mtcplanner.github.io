@@ -942,8 +942,9 @@ async function submitFixedAssetDocument(event) {
   const form = document.getElementById("uploadDocumentForm");
   const fileInput = document.getElementById("uploadDocumentFile");
   const file = fileInput.files && fileInput.files[0];
-  if (!record || !file) {
-    showToast("Pilih jenis dokumen dan file terlebih dahulu.", "error");
+  const documentName = document.getElementById("uploadDocumentName").value.trim();
+  if (!record || !file || !documentName) {
+    showToast("Pilih jenis dokumen, isi Nama Dokumen, dan pilih file terlebih dahulu.", "error");
     return;
   }
   if (file.size > FIXED_ASSET_DOCUMENT_MAX_BYTES) {
@@ -969,6 +970,7 @@ async function submitFixedAssetDocument(event) {
       action: "uploadDocument",
       equipmentNo: record.equipmentNo,
       documentType: document.getElementById("uploadDocumentType").value,
+      namaDocument: documentName,
       fileName: file.name,
       mimeType: file.type || "application/octet-stream",
       fileBase64
