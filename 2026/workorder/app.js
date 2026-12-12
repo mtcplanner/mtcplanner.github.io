@@ -1628,6 +1628,17 @@ async function loadMaterialRequestDropdowns() {
   }
 }
 
+async function fetchExistingMrNumbers() {
+  try {
+    const response = await callExternalApi(getMaterialRequestApiUrl(), { action: "getData" }, "Material Request");
+    const records = Array.isArray(response && response.records) ? response.records : [];
+    return new Set(records.map(r => String(r.noMr || "").trim()).filter(Boolean));
+  } catch (error) {
+    console.warn("Gagal mengambil daftar No MR yang sudah ada.", error);
+    return new Set();
+  }
+}
+
 function buildMrGroups(sourceItems) {
   const groups = [];
   const byMr = new Map();
@@ -1652,7 +1663,14 @@ function renderMrModalPreview() {
   const modeWrap = document.getElementById("requestMrModeWrap");
   const singleWrap = document.getElementById("requestSingleMrWrap");
   const mrNoLabel = document.getElementById("requestMrNoLabel");
-  if (!record || !preview) return;
+  if (!record || !preview) {
+    console.warn("[MR Modal] Missing record or preview element");
+    return;
+  }
+  if (!modeWrap || !singleWrap || !mrNoLabel) {
+    console.warn("[MR Modal] Missing form elements");
+    return;
+  }
 
   const sourceItems = getRecordItems(record).filter(item => item.materialCode || item.itemName);
   const groups = buildMrGroups(sourceItems);
@@ -1660,7 +1678,8 @@ function renderMrModalPreview() {
   const hasMultipleDistinctMr = nonEmptyGroups.length > 1 || (nonEmptyGroups.length >= 1 && groups.some(g => g.mrNo === ""));
   modeWrap.hidden = !hasMultipleDistinctMr;
 
-  const mode = hasMultipleDistinctMr ? document.getElementById("requestMrMode").value : "merge";
+  const modeSelect = document.getElementById("requestMrMode");
+  const mode = hasMultipleDistinctMr && modeSelect ? modeSelect.value : "merge";
   const hasBlankGroup = groups.some(g => g.mrNo === "");
   if (mode === "split") {
     singleWrap.hidden = !hasBlankGroup;
@@ -1694,13 +1713,26 @@ function renderMrModalPreview() {
       <div class="wo-mr-groups-info">
         <i class="bi bi-box-seam"></i>
         <span>${sourceItems.length} item akan dikirim ke satu dokumen Material Request.</span>
-      </div>`;
+      </div>
+      ${sourceItems.length > 0 ? `
+        <div class="wo-mr-groups-list" style="margin-top:8px;">
+          <div class="wo-mr-group-card">
+            <div class="wo-mr-group-head"><label>Daftar Item (Merge Mode)</label></div>
+            <ul class="wo-mr-group-items">
+              ${sourceItems.map(it => `<li><strong>${escapeHtml(it.materialCode || "-")}</strong> · ${escapeHtml(it.itemName || "-")} (${escapeHtml(it.qty)} ${escapeHtml(it.unit || "")})</li>`).join("")}
+            </ul>
+          </div>
+        </div>
+      ` : ""}`;
   }
 }
 
 function openMaterialRequestModal() {
   const record = getSelectedRecord();
-  if (!record) return;
+  if (!record) {
+    showToast("Pilih Work Order terlebih dahulu.", "error");
+    return;
+  }
   const fields = record.fields || {};
   const items = getRecordItems(record).filter(item => item.materialCode || item.itemName);
   if (!items.length) {
@@ -1711,11 +1743,14 @@ function openMaterialRequestModal() {
   const nonEmptyGroups = groups.filter(g => g.mrNo !== "");
   const hasMultipleDistinctMr = nonEmptyGroups.length > 1 || (nonEmptyGroups.length >= 1 && groups.some(g => g.mrNo === ""));
   const modeSelect = document.getElementById("requestMrMode");
-  modeSelect.value = hasMultipleDistinctMr ? "split" : "merge";
+  if (modeSelect) modeSelect.value = hasMultipleDistinctMr ? "split" : "merge";
 
   const previousMrNo = items.find(item => item.mrNo)?.mrNo || "";
-  document.getElementById("requestMrNo").value = previousMrNo;
-  document.getElementById("requestPic").value = "";
+  const mrNoInput = document.getElementById("requestMrNo");
+  if (mrNoInput) mrNoInput.value = previousMrNo;
+  const picInput = document.getElementById("requestPic");
+  if (picInput) picInput.value = "";
+
   const priorityOptions = Array.isArray(mrDropdownLists.priorities) && mrDropdownLists.priorities.length
     ? mrDropdownLists.priorities
     : (Array.isArray(dropdownLists.Priorities) && dropdownLists.Priorities.length ? dropdownLists.Priorities : ["P1-Low", "P2-Medium", "P3-Urgent"]);
@@ -1756,12 +1791,12 @@ async function submitMaterialRequest(event) {
   const allItems = getRecordItems(record);
   const sourceEntries = [];
   allItems.forEach((item, rawIdx) => {
-    if ((item.materialCode || item.itemName) && !String(item.mrNo || "").trim()) {
+    if (item.materialCode || item.itemName) {
       sourceEntries.push({ item, rawIdx });
     }
   });
   if (!sourceEntries.length) {
-    showToast("Semua item material sudah memiliki No MR atau belum diisi.", "info");
+    showToast("Belum ada item Material Code pada Work Order ini.", "info");
     return;
   }
 
@@ -1833,6 +1868,13 @@ async function submitMaterialRequest(event) {
       items: validatedEntries.map(e => e.mrPayloadItem),
       rawIndices: validatedEntries.map(e => e.rawIdx)
     }];
+  }
+
+  const existingMrNos = await fetchExistingMrNumbers();
+  const duplicateMrs = submissions.map(s => s.noMr).filter(n => existingMrNos.has(String(n).trim()));
+  if (duplicateMrs.length) {
+    showToast(`No MR berikut sudah ada di modul Material Request: ${Array.from(new Set(duplicateMrs)).join(", ")}. Gunakan No MR lain atau hapus MR duplikat terlebih dahulu.`, "error");
+    return;
   }
 
   const totalItemCount = validatedEntries.length;
