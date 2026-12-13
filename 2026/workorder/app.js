@@ -104,6 +104,21 @@ async function openWoNumberFormatModal() {
     showToast(e.message || "Gagal menyimpan format.", "error");
   }
 }
+function resolveUserRole() {
+  const params = new URLSearchParams(window.location.search);
+  const urlRole = params.get("role");
+  if (urlRole) sessionStorage.setItem("MTC_USER_ROLE", urlRole.trim());
+  const portalUser = window.parent && (window.parent.currentUser || window.parent._currentUser);
+  if (portalUser && (portalUser.role || portalUser.level)) {
+    return String(portalUser.role || portalUser.level).trim();
+  }
+  return (sessionStorage.getItem("MTC_USER_ROLE") || localStorage.getItem("MTC_USER_ROLE") || "").trim();
+}
+
+function applyDeveloperAccess() {
+  const button = document.getElementById("woNumberFormatButton");
+  if (button) button.style.display = resolveUserRole().toLowerCase() === "developer" ? "inline-flex" : "none";
+}
 function getApiUrl() {
   return (localStorage.getItem(API_STORAGE_KEY) || DEFAULT_GAS_URL).trim();
 }
@@ -2321,6 +2336,7 @@ function saveApiUrl(event) {
 document.getElementById("refreshButton").addEventListener("click", () => loadData({ showSuccess: true, forceRefresh: true }));
 document.getElementById("apiConfigButton").addEventListener("click", openApiModal);
 document.getElementById("woNumberFormatButton").addEventListener("click", openWoNumberFormatModal);
+applyDeveloperAccess();
 document.getElementById("exportButton").addEventListener("click", exportToExcel);
 document.getElementById("printButton").addEventListener("click", handlePrintClick);
 window.addEventListener("beforeprint", prepareWorkOrderPrint);
