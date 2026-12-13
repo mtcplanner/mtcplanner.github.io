@@ -50,6 +50,7 @@ let fixedAssetCatalog = [];
 let activeSuggestContext = null;
 let isSubmittingMaterialRequest = false;
 let existingMrNosCache = new Set();
+let mrRecordsCache = [];
 
 function generateNextWorkOrderNo() {
   var now = new Date();
@@ -949,10 +950,8 @@ function renderDetail() {
   const backlogActionBtn = hasLinkedBacklog
     ? '<button class="btn btn-ghost btn-sm" type="button" data-detail-action="view-backlog"><i class="bi bi-box-arrow-up-right"></i> Lihat Backlog</button>'
     : '<button class="btn btn-ghost btn-sm" type="button" data-detail-action="add-backlog"><i class="bi bi-kanban"></i> Tambah ke Backlog</button>';
-  const hasExistingMr = getRecordItems(record).some(item => {
-    const mrNo = String(item.mrNo || "").trim();
-    return mrNo.length > 0 && existingMrNosCache.has(mrNo);
-  });
+  const woNo = String(getRecordValue(record, "WO No") || "").trim();
+  const hasExistingMr = mrRecordsCache.some(r => String(r.sourceWoNo || "").trim() === woNo && woNo.length > 0);
   const existingMrList = hasExistingMr
     ? [...new Set(getRecordItems(record).filter(item => String(item.mrNo || "").trim().length > 0).map(item => String(item.mrNo).trim()))]
     : [];
@@ -1824,6 +1823,7 @@ async function fetchExistingMrNumbers() {
     const records = Array.isArray(response && response.records) ? response.records : [];
     const freshSet = new Set(records.map(r => String(r.noMr || "").trim()).filter(Boolean));
     existingMrNosCache = freshSet;
+    mrRecordsCache = records;
     return freshSet;
   } catch (error) {
     console.warn("Gagal mengambil daftar No MR yang sudah ada.", error);
@@ -1934,10 +1934,8 @@ function openMaterialRequestModal() {
     showToast("Tambahkan minimal satu item Material Code sebelum membuat Material Request.", "error");
     return;
   }
-  const allHaveMr = items.every(item => {
-    const mrNo = String(item.mrNo || "").trim();
-    return mrNo.length > 0 && existingMrNosCache.has(mrNo);
-  });
+  const woNo = String(getRecordValue(record, "WO No") || "").trim();
+  const allHaveMr = mrRecordsCache.some(r => String(r.sourceWoNo || "").trim() === woNo && woNo.length > 0);
   if (allHaveMr) {
     const uniqueMrs = [...new Set(items.map(item => String(item.mrNo).trim()))];
     showToast(`Material Request sudah ada: ${uniqueMrs.join(", ")}`, "info");
@@ -2151,6 +2149,7 @@ async function submitMaterialRequest(event) {
     Swal.close();
     showToast(`Material Request (${createdMrs.join(", ")}) berhasil dibuat dan ditautkan ke Work Order.`, "success");
     createdMrs.forEach(mr => existingMrNosCache.add(String(mr).trim()));
+    fetchExistingMrNumbers().catch(() => {});
   } catch (error) {
     if (createdMrs.length) {
       try {
@@ -2349,8 +2348,9 @@ document.getElementById("workOrderDetail").addEventListener("click", event => {
     openMaterialRequestModal();
   } else if (action === "view-existing-mr") {
     const record = getSelectedRecord();
-    if (record && record.items) {
-      const existingMrs = [...new Set(getRecordItems(record).filter(item => String(item.mrNo || "").trim().length > 0).map(item => String(item.mrNo).trim()))];
+    if (record) {
+      const woNo = String(getRecordValue(record, "WO No") || "").trim();
+      const existingMrs = [...new Set(mrRecordsCache.filter(r => String(r.sourceWoNo || "").trim() === woNo).map(r => String(r.noMr || "").trim()).filter(Boolean))];
       if (existingMrs.length) {
         Swal.fire({
           icon: "info",
