@@ -116,8 +116,11 @@ function resolveUserRole() {
 }
 
 function applyDeveloperAccess() {
-  const button = document.getElementById("woNumberFormatButton");
-  if (button) button.style.display = resolveUserRole().toLowerCase() === "developer" ? "inline-flex" : "none";
+  const isDev = resolveUserRole().toLowerCase() === "developer";
+  const fmtBtn = document.getElementById("woNumberFormatButton");
+  if (fmtBtn) fmtBtn.style.display = isDev ? "inline-flex" : "none";
+  const apiBtn = document.getElementById("apiConfigButton");
+  if (apiBtn) apiBtn.style.display = isDev ? "inline-flex" : "none";
 }
 function getApiUrl() {
   return (localStorage.getItem(API_STORAGE_KEY) || DEFAULT_GAS_URL).trim();
