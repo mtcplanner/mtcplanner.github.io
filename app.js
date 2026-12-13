@@ -160,27 +160,18 @@ function renderMenu(config) {
   if (currentUser && currentUser.level && currentUser.level.toLowerCase() === 'viewer') return;
 
   if (config.dataEntry && config.dataEntry.years) {
-    const groupLi = document.createElement('li');
-    groupLi.innerHTML = `
-      <div class="menu-group-header" onclick="toggleGroup(this)">
-        <span>📂 ${config.dataEntry.name}</span>
-        <span class="group-arrow">▶</span>
-      </div>
-      <div class="menu-group-content"></div>
-    `;
-
-    const contentDiv = groupLi.querySelector('.menu-group-content');
     const years = Object.keys(config.dataEntry.years).sort((a, b) => b - a);
-
     years.forEach(year => {
-      const yearDiv = document.createElement('div');
-      yearDiv.className = 'year-selector';
-      yearDiv.innerHTML = `<span>📅 ${year}</span> <span class="group-arrow">▶</span>`;
-      yearDiv.onclick = function(e) { e.stopPropagation(); toggleYearModules(this); };
+      const groupLi = document.createElement('li');
+      groupLi.innerHTML = `
+        <div class="menu-group-header" onclick="toggleGroup(this)">
+          <span>📅 ${year}</span>
+          <span class="group-arrow">▶</span>
+        </div>
+        <div class="menu-group-content"></div>
+      `;
 
-      const modulesDiv = document.createElement('div');
-      modulesDiv.className = 'year-modules';
-
+      const contentDiv = groupLi.querySelector('.menu-group-content');
       config.dataEntry.years[year].forEach(m => {
         const item = document.createElement('div');
         item.className = 'year-module-item';
@@ -190,14 +181,11 @@ function renderMenu(config) {
           loadModule(m.key, m.url, `${m.name} (${year})`);
           setActiveMenu(this);
         };
-        modulesDiv.appendChild(item);
+        contentDiv.appendChild(item);
       });
 
-      contentDiv.appendChild(yearDiv);
-      contentDiv.appendChild(modulesDiv);
+      list.appendChild(groupLi);
     });
-
-    list.appendChild(groupLi);
   }
 
   if (config.standalone) {
@@ -209,6 +197,13 @@ function renderMenu(config) {
       list.appendChild(li);
     });
   }
+
+  // Refresh inline nav tabs jika sidebar sedang disembunyikan (collapsed)
+  const sidebar = document.getElementById('sidebar');
+  if ((window.innerWidth > 768 && !isSidebarVisible) ||
+      (window.innerWidth <= 768 && !sidebar.classList.contains('active'))) {
+    syncInlineNavTabs();
+  }
 }
 
 function toggleGroup(header) {
@@ -217,15 +212,13 @@ function toggleGroup(header) {
   content.classList.toggle('open');
 }
 
-function toggleYearModules(yearEl) {
-  yearEl.classList.toggle('expanded');
-  const modulesDiv = yearEl.nextElementSibling;
-  modulesDiv.classList.toggle('open');
-}
-
 function setActiveMenu(el) {
   document.querySelectorAll('.menu-item, .year-module-item').forEach(i => i.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(i => i.classList.remove('active'));
+  document.querySelectorAll('.nav-dropdown-item').forEach(i => i.classList.remove('active'));
   el.classList.add('active');
+  syncInlineNavTabs();
+  closeAllInlineDropdowns();
 }
 
 function loadModule(id, url, name) {
@@ -328,14 +321,88 @@ function getAllModuleEntries() {
 function toggleSidebar() {
   const sidebar = document.getElementById('sidebar');
   const overlay = document.getElementById('sidebarOverlay');
+  const navInline = document.getElementById('navTabsInline');
 
   if (window.innerWidth <= 768) {
     const isOpen = sidebar.classList.toggle('active');
     if (overlay) overlay.classList.toggle('show', isOpen);
+    if (navInline) {
+      if (isOpen) navInline.innerHTML = '';
+      else syncInlineNavTabs();
+    }
   } else {
     isSidebarVisible = !isSidebarVisible;
     sidebar.classList.toggle('collapsed', !isSidebarVisible);
+    if (navInline) {
+      if (!isSidebarVisible) syncInlineNavTabs();
+      else navInline.innerHTML = '';
+    }
   }
+}
+
+// Pindahkan item menu dari sidebar (#menuList) ke tab inline di header (#navTabsInline)
+// Struktur header: Home | [Tahun ▾] (dropdown modul) | modul standalone
+function syncInlineNavTabs() {
+  const navInline = document.getElementById('navTabsInline');
+  if (!navInline) return;
+  navInline.innerHTML = '';
+
+  const items = document.querySelectorAll('#menuList > li');
+  items.forEach(li => {
+    // Modul tahun (nested): buat dropdown daripada tab langsung
+    if (li.querySelector('.menu-group-header')) {
+      const headerEl = li.querySelector('.menu-group-header');
+      const label = headerEl ? headerEl.querySelector('span')?.textContent?.trim() : 'Tahun';
+      const wrap = document.createElement('div');
+      wrap.className = 'nav-dropdown-wrap';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'nav-tab nav-dropdown-btn';
+      btn.innerHTML = `<span>${label || ''}</span> <span class="nav-dropdown-arrow">▼</span>`;
+      btn.onclick = function(e) {
+        e.stopPropagation();
+        toggleInlineDropdown(wrap, btn);
+      };
+      // Modul di dalam grup ini
+      const menu = document.createElement('div');
+      menu.className = 'nav-dropdown-menu';
+      li.querySelectorAll('.year-module-item').forEach(src => {
+        const opt = document.createElement('div');
+        opt.className = 'nav-dropdown-item';
+        if (src.classList.contains('active')) opt.classList.add('active');
+        opt.innerHTML = src.innerHTML;
+        opt.onclick = function(e) {
+          e.stopPropagation();
+          closeAllInlineDropdowns();
+          src.click();
+        };
+        menu.appendChild(opt);
+      });
+      wrap.appendChild(btn);
+      wrap.appendChild(menu);
+      navInline.appendChild(wrap);
+      return;
+    }
+    // Item langsung (Home / standalone)
+    if (li.classList.contains('menu-item')) {
+      const tab = document.createElement('div');
+      tab.className = 'nav-tab';
+      if (li.classList.contains('active')) tab.classList.add('active');
+      tab.innerHTML = li.innerHTML;
+      tab.onclick = function() { li.click(); };
+      navInline.appendChild(tab);
+    }
+  });
+}
+
+function toggleInlineDropdown(wrap, btn) {
+  const isOpen = wrap.classList.contains('open');
+  closeAllInlineDropdowns();
+  if (!isOpen) wrap.classList.add('open');
+}
+
+function closeAllInlineDropdowns() {
+  document.querySelectorAll('#navTabsInline .nav-dropdown-wrap.open').forEach(el => el.classList.remove('open'));
 }
 
 function toggleUserDropdown(e) {
