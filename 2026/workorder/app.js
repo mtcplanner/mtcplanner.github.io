@@ -21,10 +21,10 @@ const FIELD_DEFS = [
   { key: "Problem", label: "Problem", type: "textarea", wide: true },
   { key: "Detail Activity", label: "Detail Activity", type: "textarea", wide: true },
   { key: "Event", label: "Event", type: "select", options: "Event" },
-  { key: "Start Plan Date", label: "Start Plan Date", type: "date" },
-  { key: "Finish Plan Date", label: "Finish Plan Date", type: "date" },
-  { key: "Start Actual Date", label: "Start Actual Date", type: "date" },
-  { key: "Finish Actual Date", label: "Finish Actual Date", type: "date" },
+  { key: "Start Plan Date", label: "Start Plan Date", type: "datetime-local" },
+  { key: "Finish Plan Date", label: "Finish Plan Date", type: "datetime-local" },
+  { key: "Start Actual Date", label: "Start Actual Date", type: "datetime-local" },
+  { key: "Finish Actual Date", label: "Finish Actual Date", type: "datetime-local" },
   { key: "Planning Hours", label: "Planning Hours", type: "number" },
   { key: "Actual Hours", label: "Actual Hours", type: "number" },
   { key: "Status", label: "Status", type: "select", options: "Status" },
@@ -262,21 +262,79 @@ function recordKey(record) {
   return String(record && record.rowNumber != null ? record.rowNumber : "");
 }
 
-function formatDate(value) {
+function formatDate(value, fieldKey) {
   if (!value) return "-";
-  const date = String(value).slice(0, 10);
-  const parts = date.split("-");
-  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : String(value);
+  const text = String(value).trim();
+  if (!text) return "-";
+  const datePart = text.slice(0, 10);
+  const timePart = text.length > 11 ? text.slice(11, 16) : "";
+  const parts = datePart.split("-");
+  const dateStr = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : datePart;
+  if (fieldKey === "Tanggal WO") return dateStr;
+  return timePart ? `${dateStr} ${timePart}` : dateStr;
+}
+
+function computeHours(startDate, finishDate) {
+  if (!startDate || !finishDate) return "";
+  const start = String(startDate).match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?$/);
+  const finish = String(finishDate).match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?$/);
+  if (!start || !finish) return "";
+  const startMs = new Date(
+    Number(start[1]), Number(start[2]) - 1, Number(start[3]),
+    Number(start[4] || 0), Number(start[5] || 0)
+  ).getTime();
+  const finishMs = new Date(
+    Number(finish[1]), Number(finish[2]) - 1, Number(finish[3]),
+    Number(finish[4] || 0), Number(finish[5] || 0)
+  ).getTime();
+  const diffMs = finishMs - startMs;
+  if (diffMs < 0) return "";
+  const diffHours = diffMs / (1000 * 60 * 60);
+  return Number.isFinite(diffHours) ? diffHours.toFixed(2) : "";
+}
+
+function findEditInput(fieldKey) {
+  const containers = [document.getElementById("createForm"), document.getElementById("workOrderDetail")];
+  for (const container of containers) {
+    if (!container) continue;
+    const inputs = container.querySelectorAll('[data-edit-field="' + fieldKey + '"]');
+    if (inputs.length) return inputs[0];
+  }
+  return null;
 }
 
 function normalizeDateInput(value) {
   if (!value) return "";
   const text = String(value);
-  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) {
+    const timePart = text.length > 11 ? "T" + text.slice(11, 16) : "";
+    return text.slice(0, 10) + timePart;
+  }
   const parsed = new Date(text);
   if (Number.isNaN(parsed.getTime())) return "";
   const offset = parsed.getTimezoneOffset() * 60000;
-  return new Date(parsed.getTime() - offset).toISOString().slice(0, 10);
+  return new Date(parsed.getTime() - offset).toISOString().slice(0, 16);
+}
+
+function recalcWorkOrderHours() {
+  const startPlan = findEditInput("Start Plan Date");
+  const finishPlan = findEditInput("Finish Plan Date");
+  const startActual = findEditInput("Start Actual Date");
+  const finishActual = findEditInput("Finish Actual Date");
+  if (startPlan && finishPlan) {
+    const hours = computeHours(startPlan.value, finishPlan.value);
+    if (hours !== "") {
+      const el = findEditInput("Planning Hours");
+      if (el) el.value = hours;
+    }
+  }
+  if (startActual && finishActual) {
+    const hours = computeHours(startActual.value, finishActual.value);
+    if (hours !== "") {
+      const el = findEditInput("Actual Hours");
+      if (el) el.value = hours;
+    }
+  }
 }
 
 function saveLocalSnapshot() {
@@ -526,7 +584,7 @@ function renderList() {
       <button type="button" class="mr-card-item wo-card-item${active ? " active" : ""}" data-select-row="${escapeHtml(recordKey(record))}">
         <span class="mr-card-top"><strong class="mr-no">${escapeHtml(fields["WO No"] || "WO tanpa nomor")}</strong><span class="pill-badge ${statusClass(fields.Status)}">${escapeHtml(fields.Status || "Belum diatur")}</span></span>
         <span class="mr-eq">${escapeHtml(fields["Equipment No"] || "-")} - ${escapeHtml(fields["Equipment Name"] || "Equipment belum diisi")}</span>
-        <span class="mr-sub">${escapeHtml(fields.Event || "Tanpa Event")} • ${formatDate(fields["Tanggal WO"])}</span>
+        <span class="mr-sub">${escapeHtml(fields.Event || "Tanpa Event")} • ${formatDate(fields["Tanggal WO"], "Tanggal WO")}</span>
       </button>`;
   }).join("");
 }
@@ -542,14 +600,14 @@ function renderTable() {
     const selected = recordKey(record) === selectedRowNumber ? " selected" : "";
     const backlogHighlight = hasActiveBacklog(record) ? " wo-row-has-backlog" : "";
     return `<tr class="clickable-row${selected}${backlogHighlight}" data-select-row="${escapeHtml(recordKey(record))}">
-      <td>${index + 1}</td><td>${formatDate(fields["Tanggal WO"])}</td>
+      <td>${index + 1}</td><td>${formatDate(fields["Tanggal WO"], "Tanggal WO")}</td>
       <td><strong>${escapeHtml(fields["WO No"] || "-")}</strong></td>
       <td>${escapeHtml(fields["Equipment No"] || "-")}</td>
       <td>${escapeHtml(fields["Equipment Name"] || "-")}</td>
       <td class="wrap-cell">${escapeHtml(fields["Work Order Desciption"] || "-")}</td>
       <td><span class="pill-badge pill-urgent">${escapeHtml(fields.Priorities || "-")}</span></td>
-      <td>${escapeHtml(fields.Event || "-")}</td><td>${formatDate(fields["Start Plan Date"])}</td>
-      <td>${formatDate(fields["Finish Plan Date"])}</td><td><span class="pill-badge ${statusClass(fields.Status)}">${escapeHtml(fields.Status || "-")}</span></td>
+      <td>${escapeHtml(fields.Event || "-")}</td><td>${formatDate(fields["Start Plan Date"], "Start Plan Date")}</td>
+      <td>${formatDate(fields["Finish Plan Date"], "Finish Plan Date")}</td><td><span class="pill-badge ${statusClass(fields.Status)}">${escapeHtml(fields.Status || "-")}</span></td>
     </tr>`;
   }).join("");
 }
@@ -869,7 +927,7 @@ function renderDetail() {
       ${visibleFieldDefs.map(definition => `<div class="meta-item wo-detail-field${definition.wide ? " wo-detail-field-wide" : ""}">
         <span>${escapeHtml(definition.label)}${definition.required ? " *" : ""}</span>
         ${isInlineEditing ? renderFieldInput(definition, displayFields[definition.key], false, "edit") :
-          `<div class="wo-readonly">${escapeHtml(definition.type === "date" ? formatDate(fields[definition.key]) : fields[definition.key] || "-")}</div>`}
+          `<div class="wo-readonly">${escapeHtml(["date", "datetime-local"].includes(definition.type) ? formatDate(fields[definition.key], definition.key) : fields[definition.key] || "-")}</div>`}
       </div>`).join("")}
     </div>
     ${renderDetailMaterialSection(getRecordItems(record), isInlineEditing)}`;
@@ -2180,6 +2238,12 @@ document.addEventListener("pointerdown", event => {
 });
 document.body.addEventListener("focusin", handleAutocompleteFocus);
 document.body.addEventListener("input", handleAutocompleteInput);
+document.addEventListener("change", event => {
+  const target = event.target;
+  if (target && target.matches('[data-edit-field="Start Plan Date"], [data-edit-field="Finish Plan Date"], [data-edit-field="Start Actual Date"], [data-edit-field="Finish Actual Date"]')) {
+    recalcWorkOrderHours();
+  }
+});
 document.addEventListener("click", event => {
   const wasPopupDrag = suppressNextPopupOutsideClick;
   suppressNextPopupOutsideClick = false;
