@@ -5,7 +5,7 @@ const MR_SNAPSHOT_STORAGE_KEY = "MTC_MR_DATA_SNAPSHOT_V1";
 const DEFAULT_COST_CENTERS = ["Maintenance", "Welder"];
 const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycby1Gs4UUB2lHwIqDFZ0_ZIHq5bnfyup8DtyQgkTIUBnOTlSclwjsPkM_kQX5snJ57Iaqw/exec";
 const BACKLOG_GAS_URL = "https://script.google.com/macros/s/AKfycbyx6AJxSK14IgU0tPyC25--L7QnJmvc-Xvse_waTG7JcmM9Z_o2tIPosHzHGlm_c5SF/exec";
-const MATERIAL_REQUEST_GAS_URL = "https://script.google.com/macros/s/AKfycbzXTiknzZQk5KULVx7SQui7ur2QYgIy81pTvmTGtXH_I-pTKb2Vf6TzdrNaYeUElExF/exec";
+const MATERIAL_REQUEST_GAS_URL = "https://script.google.com/macros/s/AKfycbwttLz6xm9qegbnGOKeB2XDGSZ0bFBYL1nbucy0Q2KtUG_8ldr3Ot7B46VMC3hCBLzN/exec";
 const MATERIAL_REQUEST_API_KEY = "MTC_MATERIAL_REQUEST_GAS_URL";
 const BACKLOG_API_KEY = "MTC_BACKLOG_GAS_URL";
 const FIELD_DEFS = [
@@ -55,7 +55,16 @@ let mrRecordsCache = [];
 function generateNextWorkOrderNo() {
   var now = new Date();
   var year = now.getFullYear();
-  var pattern = new RegExp("^WO" + year + "-(\\\\d+)$", "i");
+  var monthRoman = ["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"][now.getMonth()];
+  var fmt = (woNumberFormat || "WO{year}-{seq:5}").trim();
+  var seqDigits = 5;
+  var mSeq = fmt.match(/\{seq:(\d+)\}/);
+  if (mSeq) seqDigits = parseInt(mSeq[1], 10);
+  var regexStr = fmt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace("\\{year\\}", String(year))
+    .replace("\\{monthRoman\\}", monthRoman)
+    .replace("\\{seq:\\d+\\}", "(\\\\d+)");
+  var pattern = new RegExp("^" + regexStr + "$", "i");
   var maxSeq = 0;
   for (var i = 0; i < allRecords.length; i++) {
     var woNo = String(getRecordValue(allRecords[i], "WO No") || "").trim();
@@ -66,14 +75,35 @@ function generateNextWorkOrderNo() {
     }
   }
   var seq = maxSeq + 1;
-  var candidate = "WO" + year + "-" + String(seq).padStart(5, "0");
+  var candidate = fmt.replace("{year}", String(year)).replace("{monthRoman}", monthRoman).replace(/\{seq:\d+\}/, String(seq).padStart(seqDigits, "0"));
   while (findDuplicateWorkOrderNo(candidate)) {
     seq = seq + 1;
-    candidate = "WO" + year + "-" + String(seq).padStart(5, "0");
+    candidate = fmt.replace("{year}", String(year)).replace("{monthRoman}", monthRoman).replace(/\{seq:\d+\}/, String(seq).padStart(seqDigits, "0"));
   }
   return candidate;
 }
 
+let woNumberFormat = "WO{year}-{seq:5}";
+
+async function fetchWoNumberFormat() {
+  try {
+    const res = await callGasApi({ action: "getWoNumberFormat" });
+    if (res && res.format) woNumberFormat = res.format;
+  } catch (e) {}
+}
+
+async function openWoNumberFormatModal() {
+  await fetchWoNumberFormat();
+  const next = prompt("Format No WO (token: {year}, {seq:5}):", woNumberFormat);
+  if (next === null) return;
+  try {
+    const res = await callGasApi({ action: "setWoNumberFormat", format: next.trim() });
+    if (res && res.format) woNumberFormat = res.format;
+    showToast("Format No WO disimpan.", "success");
+  } catch (e) {
+    showToast(e.message || "Gagal menyimpan format.", "error");
+  }
+}
 function getApiUrl() {
   return (localStorage.getItem(API_STORAGE_KEY) || DEFAULT_GAS_URL).trim();
 }
@@ -2149,7 +2179,7 @@ async function submitMaterialRequest(event) {
     Swal.close();
     showToast(`Material Request (${createdMrs.join(", ")}) berhasil dibuat dan ditautkan ke Work Order.`, "success");
     createdMrs.forEach(mr => existingMrNosCache.add(String(mr).trim()));
-    fetchExistingMrNumbers().catch(() => {});
+    fetchExistingMrNumbers().then(() => { renderDetail(); }).catch(() => { renderDetail(); });
   } catch (error) {
     if (createdMrs.length) {
       try {
@@ -2290,6 +2320,7 @@ function saveApiUrl(event) {
 
 document.getElementById("refreshButton").addEventListener("click", () => loadData({ showSuccess: true, forceRefresh: true }));
 document.getElementById("apiConfigButton").addEventListener("click", openApiModal);
+document.getElementById("woNumberFormatButton").addEventListener("click", openWoNumberFormatModal);
 document.getElementById("exportButton").addEventListener("click", exportToExcel);
 document.getElementById("printButton").addEventListener("click", handlePrintClick);
 window.addEventListener("beforeprint", prepareWorkOrderPrint);
@@ -2453,4 +2484,5 @@ const hasCachedData = restoreLocalSnapshot();
 loadSharedCatalogs();
 loadMaterialRequestDropdowns();
 fetchExistingMrNumbers().catch(() => {});
+fetchWoNumberFormat().catch(() => {});
 loadData({ background: hasCachedData });
