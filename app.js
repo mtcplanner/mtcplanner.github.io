@@ -10,6 +10,8 @@ let isSidebarVisible = true;
 
 window.onload = function() {
   checkSession();
+  const navInline = document.getElementById('navTabsInline');
+  if (navInline) navInline.innerHTML = '';
 };
 
 // API Fetch Helper (POST)
