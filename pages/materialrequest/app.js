@@ -1,7 +1,7 @@
 // ============================================================
 // KONFIGURASI ENDPOINT GOOGLE APPS SCRIPT (MODULE MATERIAL REQUEST)
 // ============================================================
-const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbzXTiknzZQk5KULVx7SQui7ur2QYgIy81pTvmTGtXH_I-pTKb2Vf6TzdrNaYeUElExF/exec";
+const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbzS8jY2nxAZzoPIABYMrni3sQEGeWWgivkKoS6rmJG_xekO-OPQOMm7E9gL5uQ56I4-/exec";
 const STORAGE_KEY_API = "MTC_MATERIAL_REQUEST_GAS_URL";
 const STORAGE_KEY_SNAPSHOT = "MTC_MR_DATA_SNAPSHOT_V1";
 const INITIAL_RENDER_ROW_LIMIT = 250; // Batasi DOM awal agar rendering instan

@@ -25,8 +25,8 @@ const FIELD_DEFS = [
   { key: "Finish Plan Date", label: "Finish Plan Date", type: "datetime-local" },
   { key: "Start Actual Date", label: "Start Actual Date", type: "datetime-local" },
   { key: "Finish Actual Date", label: "Finish Actual Date", type: "datetime-local" },
-  { key: "Planning Hours", label: "Planning Hours", type: "number" },
-  { key: "Actual Hours", label: "Actual Hours", type: "number" },
+  { key: "Planning Hours", label: "Planning Hours", type: "number", hideInCreate: true },
+  { key: "Actual Hours", label: "Actual Hours", type: "number", hideInCreate: true },
   { key: "Status", label: "Status", type: "select", options: "Status" },
   { key: "Link_Code", label: "Link Code", type: "readonly", wide: true, hidden: true }
 ];
@@ -48,6 +48,30 @@ let dataSourceLabel = "Memuat data...";
 let materialCatalog = [];
 let fixedAssetCatalog = [];
 let activeSuggestContext = null;
+let isSubmittingMaterialRequest = false;
+let existingMrNosCache = new Set();
+
+function generateNextWorkOrderNo() {
+  var now = new Date();
+  var year = now.getFullYear();
+  var pattern = new RegExp("^WO" + year + "-(\\\\d+)$", "i");
+  var maxSeq = 0;
+  for (var i = 0; i < allRecords.length; i++) {
+    var woNo = String(getRecordValue(allRecords[i], "WO No") || "").trim();
+    var m = woNo.match(pattern);
+    if (m) {
+      var seq = parseInt(m[1], 10);
+      if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
+    }
+  }
+  var seq = maxSeq + 1;
+  var candidate = "WO" + year + "-" + String(seq).padStart(5, "0");
+  while (findDuplicateWorkOrderNo(candidate)) {
+    seq = seq + 1;
+    candidate = "WO" + year + "-" + String(seq).padStart(5, "0");
+  }
+  return candidate;
+}
 
 function getApiUrl() {
   return (localStorage.getItem(API_STORAGE_KEY) || DEFAULT_GAS_URL).trim();
@@ -118,7 +142,7 @@ async function callExternalApi(url, payload, moduleName) {
 
 function normalizeCatalogItems(items) {
   return (Array.isArray(items) ? items : []).map(item => ({
-    mrNo: String(item.mrNo || "").trim(),
+    mrNo: (String(item.mrNo || "").trim() === "-" ? "" : String(item.mrNo || "").trim()),
     materialCode: String(item.materialCode || item.code || "").trim(),
     itemName: String(item.itemName || "").trim(),
     qty: item.qty == null ? "" : item.qty,
@@ -276,8 +300,8 @@ function formatDate(value, fieldKey) {
 
 function computeHours(startDate, finishDate) {
   if (!startDate || !finishDate) return "";
-  const start = String(startDate).match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?$/);
-  const finish = String(finishDate).match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?$/);
+  const start = String(startDate).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?$/);
+  const finish = String(finishDate).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?$/);
   if (!start || !finish) return "";
   const startMs = new Date(
     Number(start[1]), Number(start[2]) - 1, Number(start[3]),
@@ -303,17 +327,18 @@ function findEditInput(fieldKey) {
   return null;
 }
 
-function normalizeDateInput(value) {
+function normalizeDateInput(value, includeTime = true) {
   if (!value) return "";
-  const text = String(value);
+  const text = String(value).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(text)) {
+    if (!includeTime) return text.slice(0, 10);
     const timePart = text.length > 11 ? "T" + text.slice(11, 16) : "";
     return text.slice(0, 10) + timePart;
   }
   const parsed = new Date(text);
   if (Number.isNaN(parsed.getTime())) return "";
   const offset = parsed.getTimezoneOffset() * 60000;
-  return new Date(parsed.getTime() - offset).toISOString().slice(0, 16);
+  return new Date(parsed.getTime() - offset).toISOString().slice(0, includeTime ? 16 : 10);
 }
 
 function recalcWorkOrderHours() {
@@ -325,15 +350,25 @@ function recalcWorkOrderHours() {
     const hours = computeHours(startPlan.value, finishPlan.value);
     if (hours !== "") {
       const el = findEditInput("Planning Hours");
-      if (el) el.value = hours;
+      if (el && el.type !== "hidden") el.value = hours;
     }
   }
   if (startActual && finishActual) {
     const hours = computeHours(startActual.value, finishActual.value);
     if (hours !== "") {
       const el = findEditInput("Actual Hours");
-      if (el) el.value = hours;
+      if (el && el.type !== "hidden") el.value = hours;
     }
+  }
+  // Auto-set Status menjadi "Finish" jika Finish Actual Date sudah diisi
+  const statusInput = findEditInput("Status");
+  if (finishActual && finishActual.value.trim()) {
+    if (statusInput && statusInput.value !== "Finish") {
+      statusInput.value = "Finish";
+    }
+  } else if (statusInput && statusInput.value !== "" && statusInput.value !== "Finish") {
+    // Jika Finish Actual Date dikosongkan, kembalikan status ke kosong/memilih
+    // (tidak di-reset ke default lain, biarkan user memilih)
   }
 }
 
@@ -634,7 +669,7 @@ function renderFieldInput(definition, value, disabled, prefix) {
   if (definition.type === "textarea") {
     return `<textarea ${common} class="${controlClass}" rows="3">${escapeHtml(value)}</textarea>`;
   }
-  const inputValue = definition.type === "date" ? normalizeDateInput(value) : value;
+  const inputValue = definition.type === "date" ? normalizeDateInput(value, false) : (definition.type === "datetime-local" ? normalizeDateInput(value, true) : value);
   const step = definition.type === "number" ? 'min="0" step="any"' : "";
   const assetAttribute = definition.assetField ? `data-asset-field="${definition.assetField}" autocomplete="off"` : "";
   return `<input ${common} class="${controlClass}" type="${definition.type}" value="${escapeHtml(inputValue)}" ${step} ${assetAttribute}>`;
@@ -914,9 +949,19 @@ function renderDetail() {
   const backlogActionBtn = hasLinkedBacklog
     ? '<button class="btn btn-ghost btn-sm" type="button" data-detail-action="view-backlog"><i class="bi bi-box-arrow-up-right"></i> Lihat Backlog</button>'
     : '<button class="btn btn-ghost btn-sm" type="button" data-detail-action="add-backlog"><i class="bi bi-kanban"></i> Tambah ke Backlog</button>';
+  const hasExistingMr = getRecordItems(record).some(item => {
+    const mrNo = String(item.mrNo || "").trim();
+    return mrNo.length > 0 && existingMrNosCache.has(mrNo);
+  });
+  const existingMrList = hasExistingMr
+    ? [...new Set(getRecordItems(record).filter(item => String(item.mrNo || "").trim().length > 0).map(item => String(item.mrNo).trim()))]
+    : [];
+  const mrActionBtn = hasExistingMr
+    ? `<button class="btn btn-ghost btn-sm" type="button" data-detail-action="view-existing-mr"><i class="bi bi-cart-plus"></i> Material Request (sudah ada)</button>`
+    : `<button class="btn btn-ghost btn-sm" type="button" data-detail-action="create-mr"><i class="bi bi-cart-plus"></i> Create Material Request</button>`;
   const actions = isInlineEditing
     ? '<button class="btn btn-ghost btn-sm" type="button" data-detail-action="cancel">Batal Edit</button><button class="btn btn-primary btn-sm" type="button" data-detail-action="save"><i class="bi bi-check2"></i> Simpan</button>'
-    : `<button class="btn btn-ghost btn-sm" type="button" data-detail-action="edit"><i class="bi bi-pencil-square"></i> Edit</button>${backlogActionBtn}<button class="btn btn-ghost btn-sm" type="button" data-detail-action="create-mr"><i class="bi bi-cart-plus"></i> Create Material Request</button><button class="btn btn-icon del" type="button" data-detail-action="delete" title="Hapus Work Order"><i class="bi bi-trash3"></i> Hapus</button>`;
+    : `<button class="btn btn-ghost btn-sm" type="button" data-detail-action="edit"><i class="bi bi-pencil-square"></i> Edit</button>${backlogActionBtn}${mrActionBtn}<button class="btn btn-icon del" type="button" data-detail-action="delete" title="Hapus Work Order"><i class="bi bi-trash3"></i> Hapus</button>`;
   detail.innerHTML = `
     <div class="doc-summary-box wo-sticky-summary">
       <div><strong class="wo-detail-title">${escapeHtml(fields["WO No"] || "Work Order tanpa nomor")}</strong>
@@ -1002,7 +1047,7 @@ function toggleMaximizeCreateModal() {
 }
 
 function renderCreateForm() {
-  const formFields = FIELD_DEFS.filter(definition => definition.type !== "readonly");
+  const formFields = FIELD_DEFS.filter(definition => definition.type !== "readonly" && !definition.hideInCreate);
   document.getElementById("createFields").innerHTML = formFields.map((definition, index) => {
     const prefix = `create${index}`;
     const id = `${prefix}_${FIELD_DEFS.indexOf(definition)}`;
@@ -1015,6 +1060,11 @@ function renderCreateForm() {
   const dateField = document.querySelector('#createFields [data-edit-field="Tanggal WO"]');
   if (dateField) dateField.value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   renderMaterialRows(document.getElementById("createMaterialItemsBody"), [], true);
+  const woNoInput = document.querySelector('#createFields [data-edit-field="WO No"]');
+  if (woNoInput) {
+    woNoInput.value = generateNextWorkOrderNo();
+    woNoInput.readOnly = true;
+  }
 }
 
 function collectFormFields(container) {
@@ -1039,15 +1089,62 @@ function findDuplicateWorkOrderNo(woNo, excludeRecord = null) {
 }
 
 function validateFields(fields, excludeRecord = null) {
-  if (!String(fields["WO No"] || "").trim()) {
-    showToast("WO No wajib diisi.", "error", "Validasi Work Order");
+  const requiredFields = [
+    "Tanggal WO", "WO No", "Equipment No", "Serial No", "Type", "Equipment Name",
+    "HM", "Priorities", "Work Order Desciption", "Problem", "Detail Activity",
+    "Event", "Start Plan Date", "Finish Plan Date", "Status"
+  ];
+
+  const optionalFields = [];
+
+  for (const key of requiredFields) {
+    const value = fields[key];
+    if (value == null || String(value).trim() === "") {
+      const label = FIELD_DEFS.find(d => d.key === key)?.label || key;
+      showToast(`${label} wajib diisi.`, "error", "Validasi Work Order");
+      return false;
+    }
+  }
+
+  for (const key of optionalFields) {
+    const value = fields[key];
+    if (value !== "" && (!Number.isFinite(Number(value)) || Number(value) < 0)) {
+      showToast(`${key} harus berupa angka nol atau lebih.`, "error", "Validasi Work Order");
+      return false;
+    }
+  }
+  // Validasi pasangan Actual Date: harus keduanya diisi atau keduanya dikosongkan agar Actual Hours masuk akal.
+  const hasStartActual = String(fields["Start Actual Date"] || "").trim() !== "";
+  const hasFinishActual = String(fields["Finish Actual Date"] || "").trim() !== "";
+  if (hasStartActual !== hasFinishActual) {
+    showToast("Start Actual Date dan Finish Actual Date harus diisi bersamaan agar Actual Hours dapat dihitung.", "error", "Validasi Work Order");
     return false;
   }
+
+  // Validasi Equipment No harus ada di Fixed Asset
+  const equipmentNo = String(fields["Equipment No"] || "").trim();
+  if (equipmentNo && fixedAssetCatalog.length > 0) {
+    const asset = fixedAssetCatalog.find(a => a.equipmentNo === equipmentNo);
+    if (!asset) {
+      showToast(`Equipment No "${equipmentNo}" tidak ditemukan di katalog Fixed Asset.`, "error", "Validasi Equipment");
+      return false;
+    }
+    if (String(fields["Serial No"] || "").trim() && String(fields["Serial No"]).trim() !== String(asset.serialNo || "").trim()) {
+      showToast(`Serial No tidak cocok dengan Fixed Asset "${equipmentNo}".`, "error", "Validasi Equipment");
+      return false;
+    }
+    if (String(fields["Equipment Name"] || "").trim() && String(fields["Equipment Name"]).trim() !== String(asset.equipmentName || "").trim()) {
+      showToast(`Equipment Name tidak cocok dengan Fixed Asset "${equipmentNo}".`, "error", "Validasi Equipment");
+      return false;
+    }
+  }
+
   if (findDuplicateWorkOrderNo(fields["WO No"], excludeRecord)) {
     showToast(`WO No "${fields["WO No"]}" sudah ada. Tidak diperbolehkan input nomor WO yang sama.`, "error", "Duplikasi WO No");
     return false;
   }
-  for (const key of ["HM", "Planning Hours", "Actual Hours"]) {
+
+  for (const key of ["HM"]) {
     const value = fields[key];
     if (value !== "" && (!Number.isFinite(Number(value)) || Number(value) < 0)) {
       showToast(`${key} harus berupa angka nol atau lebih.`, "error", "Validasi Work Order");
@@ -1063,6 +1160,16 @@ async function saveNewRecord(event) {
   const fields = collectFormFields(form);
   const items = collectMaterialItems(form);
   setLegacyItemFields(fields, items);
+
+  // Auto-calculate Planning Hours dan Actual Hours
+  fields["Planning Hours"] = computeHours(fields["Start Plan Date"], fields["Finish Plan Date"]) || "";
+  fields["Actual Hours"] = computeHours(fields["Start Actual Date"], fields["Finish Actual Date"]) || "";
+
+  // Auto-set Status ke "Finish" jika Finish Actual Date sudah diisi
+  if (String(fields["Finish Actual Date"] || "").trim()) {
+    fields["Status"] = "Finish";
+  }
+
   if (!validateFields(fields, null)) return;
   if (!validateMaterialItems(items)) return;
   const confirmation = await confirmAction(
@@ -1094,11 +1201,36 @@ async function saveNewRecord(event) {
 async function saveInlineEdit() {
   const record = getSelectedRecord();
   if (!record) return;
-  const fields = collectFormFields(document.getElementById("workOrderDetail"));
+  const fullFields = collectFormFields(document.getElementById("workOrderDetail"));
   const items = collectMaterialItems(document.getElementById("workOrderDetail"));
-  setLegacyItemFields(fields, items);
-  if (!validateFields(fields, record)) return;
+  setLegacyItemFields(fullFields, items);
+
+  // Auto-calculate Planning Hours dan Actual Hours
+  fullFields["Planning Hours"] = computeHours(fullFields["Start Plan Date"], fullFields["Finish Plan Date"]) || "";
+  fullFields["Actual Hours"] = computeHours(fullFields["Start Actual Date"], fullFields["Finish Actual Date"]) || "";
+
+  // Auto-set Status ke "Finish" jika Finish Actual Date sudah diisi
+  if (String(fullFields["Finish Actual Date"] || "").trim()) {
+    fullFields["Status"] = "Finish";
+  }
+
+  if (!validateFields(fullFields, record)) return;
   if (!validateMaterialItems(items)) return;
+
+  // --- Kirim hanya field yang berubah (optimasi) ---
+  const original = editOriginal || record.fields || {};
+  const changedFields = {};
+  Object.keys(fullFields).forEach(key => {
+    const newVal = fullFields[key] == null ? "" : String(fullFields[key]).trim();
+    const oldVal = original[key] == null ? "" : String(original[key]).trim();
+    if (newVal !== oldVal) changedFields[key] = fullFields[key];
+  });
+  // Selalu sertakan WO No untuk keperluan pemeriksaan unik di GAS
+  if (fullFields["WO No"] && changedFields["WO No"] === undefined) {
+    changedFields["WO No"] = fullFields["WO No"];
+  }
+  // Items selalu dikirim lengkap (struktur baris lebih kompleks)
+
   const confirmation = await confirmAction(
     "Simpan Perubahan?",
     `Perubahan Work Order ${getRecordValue(record, "WO No")} akan disimpan.`,
@@ -1112,7 +1244,7 @@ async function saveInlineEdit() {
       action: "updateRecord",
       rowNumber: record.rowNumber,
       linkCode: getRecordValue(record, "Link_Code"),
-      fields,
+      fields: changedFields,
       items,
       expected: editOriginal || record.fields
     });
@@ -1362,7 +1494,7 @@ function renderBacklogPopupInput(field, value) {
     ).join("")}</select>`;
   }
   if (["Date Found", "Execution Plan", "Date Closed"].includes(field)) {
-    return `<input ${common} class="inline-input" type="date" value="${escapeHtml(normalizeDateInput(value))}">`;
+    return `<input ${common} class="inline-input" type="date" value="${escapeHtml(normalizeDateInput(value, false))}">`;
   }
   if (["HM", "Est.Duration (Hours)"].includes(field)) {
     return `<input ${common} class="inline-input" type="number" min="0" step="any" value="${escapeHtml(value == null ? "" : value)}">`;
@@ -1690,10 +1822,12 @@ async function fetchExistingMrNumbers() {
   try {
     const response = await callExternalApi(getMaterialRequestApiUrl(), { action: "getData" }, "Material Request");
     const records = Array.isArray(response && response.records) ? response.records : [];
-    return new Set(records.map(r => String(r.noMr || "").trim()).filter(Boolean));
+    const freshSet = new Set(records.map(r => String(r.noMr || "").trim()).filter(Boolean));
+    existingMrNosCache = freshSet;
+    return freshSet;
   } catch (error) {
     console.warn("Gagal mengambil daftar No MR yang sudah ada.", error);
-    return new Set();
+    return existingMrNosCache;
   }
 }
 
@@ -1791,10 +1925,22 @@ function openMaterialRequestModal() {
     showToast("Pilih Work Order terlebih dahulu.", "error");
     return;
   }
+  if (existingMrNosCache.size === 0) {
+    fetchExistingMrNumbers().catch(() => {});
+  }
   const fields = record.fields || {};
   const items = getRecordItems(record).filter(item => item.materialCode || item.itemName);
   if (!items.length) {
     showToast("Tambahkan minimal satu item Material Code sebelum membuat Material Request.", "error");
+    return;
+  }
+  const allHaveMr = items.every(item => {
+    const mrNo = String(item.mrNo || "").trim();
+    return mrNo.length > 0 && existingMrNosCache.has(mrNo);
+  });
+  if (allHaveMr) {
+    const uniqueMrs = [...new Set(items.map(item => String(item.mrNo).trim()))];
+    showToast(`Material Request sudah ada: ${uniqueMrs.join(", ")}`, "info");
     return;
   }
   const groups = buildMrGroups(items);
@@ -1805,7 +1951,14 @@ function openMaterialRequestModal() {
 
   const previousMrNo = items.find(item => item.mrNo)?.mrNo || "";
   const mrNoInput = document.getElementById("requestMrNo");
-  if (mrNoInput) mrNoInput.value = previousMrNo;
+  if (mrNoInput) {
+    mrNoInput.value = previousMrNo;
+    mrNoInput.disabled = true;
+    mrNoInput.placeholder = "Auto dari modul Material Request";
+    callExternalApi(getMaterialRequestApiUrl(), { action: "getNextMrNo" }, "Material Request")
+      .then(res => { if (res && res.noMr && !previousMrNo) mrNoInput.value = res.noMr; })
+      .catch(() => {});
+  }
   const picInput = document.getElementById("requestPic");
   if (picInput) picInput.value = "";
 
@@ -1823,6 +1976,7 @@ function openMaterialRequestModal() {
   }
   renderMrModalPreview();
   setModalOpen("materialRequestModal", true);
+  fetchExistingMrNumbers().catch(() => {});
 }
 
 function toMaterialRequestDate(value) {
@@ -1831,6 +1985,7 @@ function toMaterialRequestDate(value) {
 
 async function submitMaterialRequest(event) {
   event.preventDefault();
+  if (isSubmittingMaterialRequest) return;
   const record = getSelectedRecord();
   if (!record) return;
   const defaultNoMr = document.getElementById("requestMrNo").value.trim();
@@ -1928,8 +2083,10 @@ async function submitMaterialRequest(event) {
     }];
   }
 
-  const existingMrNos = await fetchExistingMrNumbers();
-  const duplicateMrs = submissions.map(s => s.noMr).filter(n => existingMrNos.has(String(n).trim()));
+  if (existingMrNosCache.size === 0) {
+    fetchExistingMrNumbers().catch(() => {});
+  }
+  const duplicateMrs = submissions.map(s => s.noMr).filter(n => existingMrNosCache.has(String(n).trim()));
   if (duplicateMrs.length) {
     showToast(`No MR berikut sudah ada di modul Material Request: ${Array.from(new Set(duplicateMrs)).join(", ")}. Gunakan No MR lain atau hapus MR duplikat terlebih dahulu.`, "error");
     return;
@@ -1943,6 +2100,9 @@ async function submitMaterialRequest(event) {
   const confirmation = await confirmAction("Buat Material Request?", confirmText, "Ya, Buat");
   if (!confirmation.isConfirmed) return;
 
+  isSubmittingMaterialRequest = true;
+  const submitBtn = document.getElementById("materialRequestSubmitBtn");
+  if (submitBtn) submitBtn.disabled = true;
   showSaveLoading("Membuat Material Request");
   const createdMrs = [];
   const linkedItems = allItems.map(item => Object.assign({}, item));
@@ -1961,6 +2121,7 @@ async function submitMaterialRequest(event) {
           priorities,
           event: eventName,
           status: "Open",
+          sourceWoNo: getRecordValue(record, "WO No") || "",
           items: sub.items
         }
       }, "Material Request");
@@ -1989,6 +2150,7 @@ async function submitMaterialRequest(event) {
     setModalOpen("materialRequestModal", false);
     Swal.close();
     showToast(`Material Request (${createdMrs.join(", ")}) berhasil dibuat dan ditautkan ke Work Order.`, "success");
+    createdMrs.forEach(mr => existingMrNosCache.add(String(mr).trim()));
   } catch (error) {
     if (createdMrs.length) {
       try {
@@ -2010,6 +2172,11 @@ async function submitMaterialRequest(event) {
       ? `Material Request ${createdMrs.join(", ")} sudah dibuat, tetapi proses belum selesai sepenuhnya: ${error.message}`
       : error.message;
     Swal.fire({ icon: "error", title: createdMrs.length ? "Sebagian MR Dibuat" : "Gagal Membuat MR", text: message });
+  } finally {
+    isSubmittingMaterialRequest = false;
+    const submitBtn = document.getElementById("materialRequestSubmitBtn");
+    if (submitBtn) submitBtn.disabled = false;
+    Swal.close();
   }
 }
 
@@ -2180,12 +2347,30 @@ document.getElementById("workOrderDetail").addEventListener("click", event => {
     viewSelectedBacklog();
   } else if (action === "create-mr") {
     openMaterialRequestModal();
+  } else if (action === "view-existing-mr") {
+    const record = getSelectedRecord();
+    if (record && record.items) {
+      const existingMrs = [...new Set(getRecordItems(record).filter(item => String(item.mrNo || "").trim().length > 0).map(item => String(item.mrNo).trim()))];
+      if (existingMrs.length) {
+        Swal.fire({
+          icon: "info",
+          title: "Material Request Sudah Ada",
+          html: `<div style="text-align:left;">Material Request dari WO ini sudah di-generate:<br><ul style="margin:0.5rem 0 0 1.2rem;">${existingMrs.map(mr => `<li>${escapeHtml(mr)}</li>`).join("")}</ul></div>`,
+          confirmButtonText: "OK"
+        });
+      } else {
+        showToast("Tidak ada Material Request pada Work Order ini.", "info");
+      }
+    }
   }
 });
 ["input", "change"].forEach(eventName => {
   document.getElementById("workOrderDetail").addEventListener(eventName, event => {
     const field = event.target.dataset.editField;
     if (isInlineEditing && field && editDraft) editDraft[field] = event.target.value;
+    if (["Start Plan Date", "Finish Plan Date", "Start Actual Date", "Finish Actual Date"].includes(field)) {
+      recalcWorkOrderHours();
+    }
   });
 });
 document.getElementById("addRecordButton").addEventListener("click", () => {
@@ -2267,4 +2452,5 @@ restoreBacklogSnapshot();
 const hasCachedData = restoreLocalSnapshot();
 loadSharedCatalogs();
 loadMaterialRequestDropdowns();
+fetchExistingMrNumbers().catch(() => {});
 loadData({ background: hasCachedData });
