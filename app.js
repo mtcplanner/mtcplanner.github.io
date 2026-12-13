@@ -218,9 +218,17 @@ function setActiveMenu(el) {
   document.querySelectorAll('.menu-item, .year-module-item').forEach(i => i.classList.remove('active'));
   document.querySelectorAll('.nav-tab').forEach(i => i.classList.remove('active'));
   document.querySelectorAll('.nav-dropdown-item').forEach(i => i.classList.remove('active'));
-  el.classList.add('active');
-  syncInlineNavTabs();
-  closeAllInlineDropdowns();
+  // Hanya refresh inline nav tabs jika sidebar sedang disembunyikan
+  const sidebar = document.getElementById('sidebar');
+  const hidden = (window.innerWidth > 768 && !isSidebarVisible) ||
+                 (window.innerWidth <= 768 && !sidebar.classList.contains('active'));
+  if (hidden) {
+    syncInlineNavTabs();
+    closeAllInlineDropdowns();
+  } else {
+    const navInline = document.getElementById('navTabsInline');
+    if (navInline) navInline.innerHTML = '';
+  }
 }
 
 function loadModule(id, url, name) {
