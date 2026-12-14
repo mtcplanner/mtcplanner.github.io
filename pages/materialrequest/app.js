@@ -1148,9 +1148,12 @@ function renderMrDetail() {
         <div class="meta-item"><span>PIC Request</span><strong>${escapeHtml(head.picRequest || "-")}</strong></div>
         <div class="meta-item"><span>Cost Center</span><strong>${escapeHtml(head.costCenter || "-")}</strong></div>
         <div class="meta-item"><span>Priority / Event</span><strong>${escapeHtml(head.priorities || "-")} • ${escapeHtml(head.event || "-")}</strong></div>
+        <div class="meta-item"><span>Approval Status</span><strong>${escapeHtml(appInfo.isFullApproved ? "Full Approved" : appInfo.pendingApprovers.length ? "Pending Approval" : "Belum Approve")}</strong></div>
+        <div class="meta-item"><span>Approved By</span><strong>${escapeHtml(appInfo.entries.map(e => e.actor).join(" | ")) || "-"}</strong></div>
+        <div class="meta-item"><span>Approved At</span><strong>${escapeHtml(appInfo.entries.map(e => e.at).join(" | ")) || "-"}</strong></div>
       </div>
 
-      <table class="mr-table">
+      <table class="mr-table print-table">
         <thead>
           <tr>
             <th style="width:40px;">No</th>
@@ -1268,7 +1271,7 @@ function renderMrDetail() {
           <th style="width:115px;">Material No</th>
           <th style="min-width:185px;">Item Name</th>
           <th style="width:125px;">Item Size</th>
-          <th style="width:68px;">Qty</th>
+          <th style="width:85px;">Qty</th>
           <th style="width:62px;">Unit</th>
           <th style="width:120px;">Condition</th>
           <th style="width:105px;">No PR</th>
@@ -1567,30 +1570,42 @@ async function saveInlineDocumentEdits() {
 // ============================================================
 // MODAL BUAT MR BARU (MINIMIZE / MAXIMIZE, CONDITION & NO PR PER ITEM)
 // ============================================================
-function openCreateMrModal() {
+async function openCreateMrModal() {
   const card = document.getElementById("createMrModalCard");
   const backdrop = document.getElementById("createMrModal");
   card.classList.remove("minimized", "maximized");
   backdrop.classList.remove("minimized-backdrop");
 
   document.getElementById("mrDate").value = getTodayIsoForInput();
-  document.getElementById("mrNo").value = "";
   document.getElementById("mrPic").value = "";
-
   const eqNoEl = document.getElementById("mrEqNo");
   const eqNameEl = document.getElementById("mrEqName");
   eqNoEl.value = "";
   eqNameEl.value = "";
-  eqNoEl.classList.remove("valid-match", "invalid-match");
-  eqNameEl.classList.remove("valid-match", "invalid-match");
   bindEquipmentPairInputs(eqNoEl, eqNameEl);
-
   document.getElementById("mrDescription").value = "";
-
   const tbody = document.getElementById("mrLinesBody");
   tbody.innerHTML = "";
   addMrLineRow();
   backdrop.classList.add("active");
+
+  try {
+    const fmtRes = await callGasApi({action:"getmrformat"});
+    const fmt = String(fmtRes?.format || "").trim();
+    const mrNoEl = document.getElementById("mrNo");
+    if (fmt) {
+      mrNoEl.readOnly = true;
+      const noRes = await callGasApi({action:"getNextMrNo"});
+      if (noRes?.noMr) mrNoEl.value = noRes.noMr;
+    } else {
+      mrNoEl.readOnly = false;
+      mrNoEl.value = "";
+    }
+  } catch (_) {
+    const mrNoEl = document.getElementById("mrNo");
+    mrNoEl.readOnly = false;
+    mrNoEl.value = "";
+  }
 }
 
 function closeCreateMrModal() {
@@ -1685,6 +1700,10 @@ async function submitCreateMr() {
   const rawDate = document.getElementById("mrDate").value;
   const date = formatDateDmy(rawDate);
   const noMr = document.getElementById("mrNo").value.trim();
+  const existingNoMrSet = new Set(allRecords.map(r => String(r.noMr || "").trim()));
+  if (existingNoMrSet.has(noMr)) {
+    return showToast("No Material Request sudah ada, gunakan nomor lain.", "error");
+  }
   const picRequest = document.getElementById("mrPic").value.trim();
   const costCenter = document.getElementById("mrCostCenter").value;
   const eqNoEl = document.getElementById("mrEqNo");
