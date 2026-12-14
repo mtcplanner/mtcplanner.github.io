@@ -76,10 +76,13 @@ function generateNextWorkOrderNo() {
   }
   var seq = maxSeq + 1;
   var candidate = fmt.replace("{year}", String(year)).replace("{monthRoman}", monthRoman).replace(/\{seq:\d+\}/, String(seq).padStart(seqDigits, "0"));
-  while (findDuplicateWorkOrderNo(candidate)) {
+let maxAttempts = 1000;
+let attempt = 0;
+while (findDuplicateWorkOrderNo(candidate) && attempt < maxAttempts) {
     seq = seq + 1;
-    candidate = fmt.replace("{year}", String(year)).replace("{monthRoman}", monthRoman).replace(/\{seq:\d+\}/, String(seq).padStart(seqDigits, "0"));
-  }
+    candidate = fmt.replace("{year}", String(year)).replace("{monthRoman}", monthRoman).replace(/\\{seq:\\d+\}/, String(seq).padStart(seqDigits, "0"));
+    attempt++;
+}
   return candidate;
 }
 
