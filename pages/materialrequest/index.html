@@ -32,12 +32,15 @@
       <button type="button" class="btn btn-ghost" onclick="loadData(true)" title="Muat ulang data & katalog Material Code">
         <i class="bi bi-arrow-clockwise"></i> Refresh
       </button>
-      <button type="button" class="btn btn-ghost" onclick="exportToExcel()">
-        <i class="bi bi-file-earmark-excel"></i> Export .xlsx
-      </button>
-      <button type="button" class="btn btn-primary" onclick="openCreateMrModal()">
-        <i class="bi bi-plus-lg"></i> Buat Material Request
-      </button>
+       <button type="button" class="btn btn-ghost" onclick="exportToExcel()">
+         <i class="bi bi-file-earmark-excel"></i> Export .xlsx
+       </button>
+       <button type="button" class="btn btn-ghost" id="btnFormatMr" onclick="openFormatModal()">
+         <i class="bi bi-gear"></i> Format MR
+       </button>
+       <button type="button" class="btn btn-primary" onclick="openCreateMrModal()">
+         <i class="bi bi-plus-lg"></i> Buat Material Request
+       </button>
     </div>
   </header>
 
@@ -271,6 +274,27 @@
     </div>
   </div>
 
+  <!-- MODAL FORMAT MR (KHUSUS LEVEL DEVELOPER) -->
+  <div class="modal-backdrop" id="formatModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3><i class="bi bi-gear"></i> Format Nomor MR (Cell F2)</h3>
+        <button type="button" class="modal-close" onclick="closeFormatModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field">
+          <label>Template Penomoran</label>
+          <input type="text" id="mrFormatInput" placeholder="Contoh: MR2026-00001 atau MR/MTC/2026/XII/00001" />
+          <small class="form-hint">Kosongkan untuk menonaktifkan penomoran otomatis.</small>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" onclick="closeFormatModal()">Batal</button>
+        <button type="button" class="btn btn-primary" onclick="saveFormat()">Simpan</button>
+      </div>
+    </div>
+  </div>
+
   <!-- POPOVER AUTOCOMPLETE KATALOG MATERIAL CODE -->
   <div id="materialSuggestPopup" class="mat-suggest-popup" style="display:none;"></div>
   <!-- POPOVER AUTOCOMPLETE KATALOG FIXED ASSET -->
@@ -278,5 +302,13 @@
 
   <script src="../../shared/materialcode-cache.js"></script>
   <script src="app.js"></script>
+  <script>
+    (function() {
+      const params = new URLSearchParams(window.location.search);
+      const role = params.get('role');
+      const btn = document.getElementById('btnFormatMr');
+      if (btn && role === 'Developer') btn.style.display = 'inline-block';
+    })();
+  </script>
 </body>
 </html>

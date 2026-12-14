@@ -1,7 +1,7 @@
 // ============================================================
 // KONFIGURASI ENDPOINT GOOGLE APPS SCRIPT (MODULE MATERIAL REQUEST)
 // ============================================================
-const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbzS8jY2nxAZzoPIABYMrni3sQEGeWWgivkKoS6rmJG_xekO-OPQOMm7E9gL5uQ56I4-/exec";
+const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbwttLz6xm9qegbnGOKeB2XDGSZ0bFBYL1nbucy0Q2KtUG_8ldr3Ot7B46VMC3hCBLzN/exec";
 const STORAGE_KEY_API = "MTC_MATERIAL_REQUEST_GAS_URL";
 const STORAGE_KEY_SNAPSHOT = "MTC_MR_DATA_SNAPSHOT_V1";
 const INITIAL_RENDER_ROW_LIMIT = 250; // Batasi DOM awal agar rendering instan
@@ -27,6 +27,21 @@ function getGasUrl() {
   const saved = (localStorage.getItem(STORAGE_KEY_API) || "").trim();
   if (saved && !saved.includes("GANTI_DENGAN_ID_DEPLOYMENT")) return saved;
   return DEFAULT_GAS_URL;
+}
+
+async function apiCall(actionName, payload = {}) {
+  try {
+    const response = await fetch(getGasUrl(), {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: actionName, ...payload })
+    });
+    return await response.json();
+  } catch (error) {
+    console.error("API Error:", error);
+    showToast("Gagal terhubung ke Server API.", "error");
+    return { status: "error", message: "Koneksi terputus." };
+  }
 }
 
 function resolveUserRole() {
@@ -1975,4 +1990,44 @@ function showApprovalInfoPopup(noMr) {
     buttonsStyling: false,
     confirmButtonText: "Tutup"
   });
+}
+
+async function openFormatModal() {
+  const modal = document.getElementById('formatModal');
+  const input = document.getElementById('mrFormatInput');
+  modal.style.display = 'flex';
+  setTimeout(() => modal.classList.add('show'), 10);
+  // Load current format from backend
+  try {
+    const resp = await apiCall('getMrFormat');
+    if (resp.status === 'ok') {
+      input.value = resp.format || '';
+    } else {
+      showToast('Gagal memuat format: ' + resp.message, 'error');
+    }
+  } catch (err) {
+    showToast('Gagal memuat format: ' + err.message, 'error');
+  }
+}
+
+function closeFormatModal() {
+  const modal = document.getElementById('formatModal');
+  modal.classList.remove('show');
+  setTimeout(() => modal.style.display = 'none', 200);
+}
+
+async function saveFormat() {
+  const input = document.getElementById('mrFormatInput');
+  const format = input.value.trim();
+  try {
+    const resp = await apiCall('setMrFormat', { format });
+    if (resp.status === 'ok') {
+      showToast('Format MR disimpan: ' + (format || '(kosong)'));
+      closeFormatModal();
+    } else {
+      showToast('Gagal: ' + resp.message, 'error');
+    }
+  } catch (err) {
+    showToast('Gagal: ' + err.message, 'error');
+  }
 }
