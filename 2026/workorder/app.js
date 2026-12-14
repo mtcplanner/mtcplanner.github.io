@@ -1743,7 +1743,7 @@ async function addSelectedToBacklog() {
     })
     .join("\n");
   const backlogFields = {
-    "Date Found": normalizeDateInput(fields["Tanggal WO"]),
+    "Date Found": normalizeDateInput(fields["Tanggal WO"], false),
     Event: fields.Event || "",
     "Equipment No": String(fields["Equipment No"] || ""),
     "Equipment Name": fields["Equipment Name"] || "",
@@ -1752,7 +1752,7 @@ async function addSelectedToBacklog() {
     "Anomaly/WO Description": fields.Problem || fields["Work Order Desciption"] || "",
     "Critical/Priorities": fields.Priorities || "",
     "Action Required": fields["Detail Activity"] || "",
-    "Execution Plan": normalizeDateInput(fields["Start Plan Date"]),
+    "Execution Plan": normalizeDateInput(fields["Start Plan Date"], false),
     "Est.Duration (Hours)": fields["Planning Hours"] || "",
     "Sparepart Need": materialSummary,
     "Material Status": "",
