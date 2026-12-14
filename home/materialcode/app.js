@@ -8,6 +8,36 @@ let visibleLimit = INITIAL_RENDER_LIMIT;
 let editingRowId = null;
 let searchTimer = null;
 
+function resolveUserRole() {
+  const params = new URLSearchParams(window.location.search);
+  const urlRole = params.get("role");
+  if (urlRole) sessionStorage.setItem("MTC_USER_ROLE", urlRole.trim());
+
+  let portalUser = null;
+  try {
+    portalUser = window.parent && (window.parent.currentUser || window.parent._currentUser);
+  } catch (error) {
+    portalUser = null;
+  }
+  if (portalUser && (portalUser.role || portalUser.level)) {
+    return String(portalUser.role || portalUser.level).trim();
+  }
+  return (sessionStorage.getItem("MTC_USER_ROLE") ||
+    localStorage.getItem("MTC_USER_ROLE") || "").trim();
+}
+
+function isDeveloper() {
+  return resolveUserRole().toLowerCase() === "developer";
+}
+
+function applyDeveloperAccess() {
+  const show = isDeveloper() ? "inline-flex" : "none";
+  const apiButton = document.getElementById("apiConfigButton");
+  const importButton = document.getElementById("importExcelButton");
+  if (apiButton) apiButton.style.display = show;
+  if (importButton) importButton.style.display = show;
+}
+
 function getGasUrl() {
   const saved = (localStorage.getItem(MATERIALCODE_API_KEY) || "").trim();
   if (saved) return saved;
@@ -451,6 +481,119 @@ function exportToExcel() {
   XLSX.writeFile(workbook, "Material-Code.xlsx");
 }
 
+function triggerExcelImport() {
+  if (!isDeveloper()) {
+    showToast("Fitur import hanya tersedia untuk akun Developer.", "error");
+    return;
+  }
+  document.getElementById("importExcelInput").click();
+}
+
+function normalizeExcelHeader(value) {
+  return String(value == null ? "" : value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function cleanExcelValue(value) {
+  return value == null ? "" : String(value).trim();
+}
+
+function parseImportWorkbook(workbook) {
+  const sheetName = workbook.SheetNames.find(name =>
+    name.toLowerCase().includes("database")
+  ) || workbook.SheetNames[0];
+  if (!sheetName) throw new Error("File Excel tidak memiliki sheet.");
+
+  const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], {
+    header: 1,
+    defval: ""
+  });
+  if (rows.length < 2) throw new Error("File Excel tidak memiliki data.");
+
+  const headers = rows[0].map(normalizeExcelHeader);
+  const findColumn = aliases => headers.findIndex(header => aliases.includes(header));
+  const columns = {
+    bmc: findColumn(["materialcode", "materialcodebmc", "bmc", "code"]),
+    partNo: findColumn(["partno"]),
+    itemName: findColumn(["itemname"]),
+    itemSize: findColumn(["itemsize"]),
+    unit: findColumn(["unit"]),
+    price: findColumn(["price"])
+  };
+  if (columns.bmc < 0) {
+    throw new Error("Kolom Material Code / BMC tidak ditemukan pada baris header.");
+  }
+
+  const items = rows.slice(1).map(row => ({
+    bmc: cleanExcelValue(row[columns.bmc]),
+    partNo: cleanExcelValue(row[columns.partNo]),
+    itemName: cleanExcelValue(row[columns.itemName]),
+    itemSize: cleanExcelValue(row[columns.itemSize]),
+    unit: cleanExcelValue(row[columns.unit]),
+    price: cleanExcelValue(row[columns.price])
+  })).filter(item => Object.values(item).some(Boolean));
+
+  if (!items.length) throw new Error("Tidak ada data Material Code pada file Excel.");
+  return items;
+}
+
+async function handleImportExcel(event) {
+  if (!isDeveloper()) {
+    showToast("Fitur import hanya tersedia untuk akun Developer.", "error");
+    event.target.value = "";
+    return;
+  }
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  if (!window.XLSX) {
+    showToast("Library Excel belum tersedia. Muat ulang halaman dan coba lagi.", "error");
+    event.target.value = "";
+    return;
+  }
+
+  try {
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(new Uint8Array(buffer), { type: "array" });
+    const items = parseImportWorkbook(workbook);
+    const answer = await Swal.fire({
+      title: "Import Excel ke Backend?",
+      text: `${items.length.toLocaleString("id-ID")} baris akan dikirim ke GAS. BMC duplikat akan dilewati.`,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: "Import",
+      cancelButtonText: "Batal",
+      reverseButtons: true,
+      buttonsStyling: false,
+      customClass: {
+        popup: "mr-confirm-popup",
+        title: "mr-confirm-title",
+        htmlContainer: "mr-confirm-html",
+        actions: "mr-confirm-actions",
+        confirmButton: "mr-confirm-button",
+        cancelButton: "mr-cancel-button"
+      }
+    });
+    if (!answer.isConfirmed) return;
+
+    const response = await withLoading("Mengimport data Excel...", () =>
+      callGasApi({ action: "importItems", role: resolveUserRole(), items })
+    );
+    await loadData();
+    const imported = Number(response.importedCount || 0);
+    const skipped = Number(response.skippedCount || 0);
+    showToast(
+      `${imported.toLocaleString("id-ID")} data berhasil diimport${skipped ? `; ${skipped.toLocaleString("id-ID")} dilewati` : ""}.`,
+      imported ? "success" : "info",
+      "Import Excel Selesai"
+    );
+  } catch (error) {
+    showToast(error.message || "Gagal mengimport file Excel.", "error", "Import Gagal");
+  } finally {
+    event.target.value = "";
+  }
+}
+
 function openApiConfig() {
   document.getElementById("apiUrlInput").value = getGasUrl();
   document.getElementById("apiConfigBackdrop").hidden = false;
@@ -475,6 +618,7 @@ function saveApiConfig() {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
+  applyDeveloperAccess();
   document.getElementById("filterUnit").addEventListener("change", () => applyFilters());
   document.getElementById("filterSearch").addEventListener("input", () => {
     clearTimeout(searchTimer);

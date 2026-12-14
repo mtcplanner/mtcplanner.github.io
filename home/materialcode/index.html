@@ -23,7 +23,7 @@
       <span class="mr-meta" id="syncStatus">• Memuat katalog...</span>
     </div>
     <div class="mr-actions">
-      <button type="button" class="btn btn-ghost" id="apiConfigButton" onclick="openApiConfig()">
+      <button type="button" class="btn btn-ghost" id="apiConfigButton" style="display:none;" onclick="openApiConfig()">
         <i class="bi bi-link-45deg"></i> API URL
       </button>
       <button type="button" class="btn btn-ghost" onclick="loadData(true)">
@@ -32,6 +32,10 @@
       <button type="button" class="btn btn-ghost" onclick="exportToExcel()">
         <i class="bi bi-file-earmark-excel"></i> Export .xlsx
       </button>
+      <button type="button" class="btn btn-ghost" id="importExcelButton" style="display:none;" onclick="triggerExcelImport()">
+        <i class="bi bi-file-earmark-arrow-up"></i> Import Excel
+      </button>
+      <input type="file" id="importExcelInput" accept=".xlsx,.xls" hidden onchange="handleImportExcel(event)" />
       <button type="button" class="btn btn-primary" onclick="toggleCreateForm()">
         <i class="bi bi-plus-lg"></i> Tambah Material Code
       </button>
@@ -133,10 +137,4 @@
 
   <script src="../../shared/materialcode-cache.js"></script>
   <script src="app.js"></script>
-<script>
-(function(){
-  function resolveUserRole(){var p=new URLSearchParams(window.location.search);var r=p.get("role");if(r)sessionStorage.setItem("MTC_USER_ROLE",r.trim());var pu=window.parent&&(window.parent.currentUser||window.parent._currentUser);if(pu&&(pu.role||pu.level))return String(pu.role||pu.level).trim();return (sessionStorage.getItem("MTC_USER_ROLE")||localStorage.getItem("MTC_USER_ROLE")||"").trim();}
-  var b=document.getElementById("apiConfigButton");if(b&&resolveUserRole().toLowerCase()!=="developer")b.style.display="none";
-})();
-</script>
 </html>
