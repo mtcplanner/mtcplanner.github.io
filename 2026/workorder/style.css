@@ -188,8 +188,10 @@ html, body {
   box-shadow: 0 12px 30px rgb(15 23 42 / 18%);
 }
 
-.wo-suggest-popup[hidden] {
-  display: none;
+.wo-mr-modal-card table td,
+.wo-mr-modal-card table th {
+  text-align: center;
+  vertical-align: middle;
 }
 
 .wo-suggest-option {
