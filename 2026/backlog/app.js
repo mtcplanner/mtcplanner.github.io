@@ -13,22 +13,22 @@ function getMaterialRequestApiUrl() {
 
 const BACKLOG_FIELDS = [
   "Date Found",
-  "Event",
+  "Document No",
   "Equipment No",
   "Equipment Name",
   "Type",
+  "Event",
   "HM",
-  "Anomaly/WO Description",
   "Critical/Priorities",
-  "Action Required",
   "Execution Plan",
   "Est.Duration (Hours)",
-  "Sparepart Need",
   "Material Status",
-  "Document No",
   "Status",
-  "Date Closed",
+  "Anomaly/WO Description",
+  "Action Required",
+  "Sparepart Need",
   "Remarks",
+  "Date Closed",
   "Link_Code"
 ];
 const BACKLOG_EDITABLE_FIELDS = BACKLOG_FIELDS.filter(field => field !== "Link_Code");
@@ -37,6 +37,7 @@ const BACKLOG_FIELD_KEYS = {
   "Date Found": "dateFound",
   "Equipment No": "equipmentNo",
   "Equipment Name": "equipmentName",
+  "Event": "event",
   "Anomaly/WO Description": "anomaly",
   "Critical/Priorities": "criticalPriorities",
   "Action Required": "actionRequired",
@@ -55,6 +56,39 @@ const FALLBACK_OPTIONS = {
   "Material Status": ["MR Released", "PR to PO", "PO Release Waiting SCM", "On Stock"],
   "Status": ["Open", "Scheduled", "Finish"]
 };
+
+const EVENT_ABBR = {
+  "Repair": "RPR",
+  "Service": "SVS",
+  "Overhaul": "OVH",
+  "Predictive": "PRD",
+  "Backlog": "BLG",
+  "Idle Asset": "IDL"
+};
+
+function toRoman(num) {
+  const roman = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+  return roman[num] || "";
+}
+
+function generateDocumentNo(eventValue, dateValue) {
+  const abbr = EVENT_ABBR[eventValue] || String(eventValue).substring(0, 3).toUpperCase();
+  const date = new Date(dateValue);
+  const year = date.getFullYear();
+  const month = toRoman(date.getMonth() + 1);
+  const prefix = `BACKLOG/${abbr}/${year}/${month}/`;
+
+  let maxSeq = 0;
+  allRecords.forEach(record => {
+    const docNo = String(getRecordValue(record, "Document No") || "");
+    if (docNo.startsWith(prefix)) {
+      const seq = parseInt(docNo.replace(prefix, ""), 10);
+      if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
+    }
+  });
+
+  return prefix + String(maxSeq + 1).padStart(5, "0");
+}
 
 let backlogColumns = BACKLOG_FIELDS.slice();
 let allRecords = [];
@@ -539,7 +573,7 @@ function renderBacklogTable() {
   const tbody = document.getElementById("backlogTableBody");
   const showAllButton = document.getElementById("btnShowAllRows");
   if (!filteredRecords.length) {
-    tbody.innerHTML = `<tr><td colspan="15" class="empty-box">Belum ada data Backlog.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="18" class="empty-box">Belum ada data Backlog.</td></tr>`;
     if (showAllButton) showAllButton.style.display = "none";
     return;
   }
@@ -552,32 +586,35 @@ function renderBacklogTable() {
     const values = [
       index + 1,
       getDateText(getRecordValue(record, "Date Found")),
-      getRecordValue(record, "Event"),
+      getRecordValue(record, "Document No"),
       getRecordValue(record, "Equipment No"),
       getRecordValue(record, "Equipment Name"),
       getRecordValue(record, "Type"),
+      getRecordValue(record, "Event"),
       getRecordValue(record, "HM"),
+      getRecordValue(record, "Critical/Priorities"),
+      getRecordValue(record, "Execution Plan"),
+      getRecordValue(record, "Est.Duration (Hours)"),
+      getRecordValue(record, "Material Status"),
+      getRecordValue(record, "Status"),
       getRecordValue(record, "Anomaly/WO Description"),
       getRecordValue(record, "Action Required"),
       getRecordValue(record, "Sparepart Need"),
-      getRecordValue(record, "Critical/Priorities"),
-      getRecordValue(record, "Material Status"),
-      getRecordValue(record, "Document No"),
-      getRecordValue(record, "Status"),
+      getRecordValue(record, "Remarks"),
       getDateText(getRecordValue(record, "Date Closed"))
     ];
     const cells = values.map((value, cellIndex) => {
-      const isNarrative = [7, 8, 9].includes(cellIndex);
-      const text = cellIndex === 13
+      const isNarrative = [13, 14, 15].includes(cellIndex);
+      const text = cellIndex === 12
         ? `<span class="backlog-pill ${statusClass(value)}">${escapeHtml(value || "Open")}</span>`
-        : cellIndex === 10 && value
+        : cellIndex === 8 && value
           ? `<span class="backlog-pill ${priorityClass(value)}">${escapeHtml(value)}</span>`
           : escapeHtml(isNarrative ? formatBacklogNarrative(value) : String(value ?? ""));
-      const wrapClass = cellIndex === 7
+      const wrapClass = cellIndex === 13
         ? " class=\"backlog-wrap-cell\""
-        : cellIndex === 8
+        : cellIndex === 14
           ? " class=\"backlog-action-cell\""
-          : cellIndex === 9
+          : cellIndex === 15
             ? " class=\"backlog-sparepart-cell\""
             : "";
       return `<td${wrapClass}>${text}</td>`;
@@ -656,6 +693,8 @@ function renderBacklogDetail() {
   if (isInlineEditingBacklog) {
     container.innerHTML = renderBacklogInlineEdit(record);
     bindBacklogAssetPicker(document.getElementById("backlogInlineForm"));
+    bindBacklogStatusAutoFields(document.getElementById("backlogInlineForm"));
+    bindDocumentNoAuto(document.getElementById("backlogInlineForm"), true);
     document.getElementById("activeBacklogInfo").textContent = `Edit Backlog: ${equipment}`;
     return;
   }
@@ -892,8 +931,54 @@ function openBacklogModal() {
   form.elements.namedItem("rowIndex").value = "";
   form.elements.namedItem("Date Found").value = new Date().toISOString().slice(0, 10);
   form.elements.namedItem("Status").value = "Open";
+
+  bindBacklogStatusAutoFields(form);
+  bindDocumentNoAuto(form, false);
+
   isInlineEditingBacklog = false;
   document.getElementById("backlogModal").classList.add("active");
+}
+
+function bindBacklogStatusAutoFields(form) {
+  const dateClosed = form.elements.namedItem("Date Closed");
+  const executionPlan = form.elements.namedItem("Execution Plan");
+  const statusSelect = form.elements.namedItem("Status");
+  if (!dateClosed || !executionPlan || !statusSelect) return;
+
+  function updateStatus() {
+    if (dateClosed.value.trim()) {
+      statusSelect.value = "Finish";
+    } else if (executionPlan.value.trim()) {
+      statusSelect.value = "Scheduled";
+    } else {
+      statusSelect.value = "";
+    }
+  }
+
+  dateClosed.addEventListener("change", updateStatus);
+  executionPlan.addEventListener("change", updateStatus);
+
+  updateStatus();
+}
+
+function bindDocumentNoAuto(form, isEdit) {
+  const eventSelect = form.elements.namedItem("Event");
+  const dateFound = form.elements.namedItem("Date Found");
+  const docNoInput = form.elements.namedItem("Document No");
+  if (!eventSelect || !dateFound || !docNoInput) return;
+
+  function regenerate() {
+    if (!isEdit && (!docNoInput.value || docNoInput.value.startsWith("BACKLOG/"))) {
+      docNoInput.value = generateDocumentNo(eventSelect.value, dateFound.value || new Date().toISOString().slice(0, 10));
+    }
+  }
+
+  eventSelect.addEventListener("change", regenerate);
+  dateFound.addEventListener("change", regenerate);
+
+  if (!isEdit) {
+    docNoInput.value = generateDocumentNo(eventSelect.value, dateFound.value || new Date().toISOString().slice(0, 10));
+  }
 }
 
 function closeBacklogModal() {
@@ -921,6 +1006,17 @@ async function submitBacklog(event) {
   fields["Equipment No"] = selectedAsset.equipmentNo;
   fields["Equipment Name"] = selectedAsset.equipmentName;
   fields["Type"] = selectedAsset.type;
+
+  // Auto-set Status berdasarkan pengisian tanggal
+  if (fields["Date Closed"]) {
+    fields.Status = "Finish";
+    const statusInput = form.elements.namedItem("Status");
+    if (statusInput) statusInput.value = "Finish";
+  } else if (fields["Execution Plan"]) {
+    fields.Status = "Scheduled";
+    const statusInput = form.elements.namedItem("Status");
+    if (statusInput) statusInput.value = "Scheduled";
+  }
 
   const assetHm = String(selectedAsset.hm ?? "").trim();
   if (fields.HM !== "" && assetHm !== "" &&

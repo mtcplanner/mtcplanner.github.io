@@ -389,6 +389,7 @@ table.mr-table tbody td.wrap-cell {
 .modal-footer {
   display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px;
   border-top: 1px solid var(--border-color);
+  position: sticky; bottom: 0; z-index: 10; background: var(--bg-card);
 }
 
 /* === RESPONSIVE === */
