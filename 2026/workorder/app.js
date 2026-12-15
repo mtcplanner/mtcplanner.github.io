@@ -60,10 +60,11 @@ function generateNextWorkOrderNo() {
   var seqDigits = 5;
   var mSeq = fmt.match(/\{seq:(\d+)\}/);
   if (mSeq) seqDigits = parseInt(mSeq[1], 10);
-  var regexStr = fmt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  var escaped = fmt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  var regexStr = escaped
     .replace("\\{year\\}", String(year))
     .replace("\\{monthRoman\\}", monthRoman)
-    .replace("\\{seq:\\d+\\}", "(\\\\d+)");
+    .replace("\\{seq:" + seqDigits + "\\}", "(\\\\d+)");
   var pattern = new RegExp("^" + regexStr + "$", "i");
   var maxSeq = 0;
   for (var i = 0; i < allRecords.length; i++) {
@@ -80,7 +81,7 @@ let maxAttempts = 1000;
 let attempt = 0;
 while (findDuplicateWorkOrderNo(candidate) && attempt < maxAttempts) {
     seq = seq + 1;
-    candidate = fmt.replace("{year}", String(year)).replace("{monthRoman}", monthRoman).replace(/\\{seq:\\d+\}/, String(seq).padStart(seqDigits, "0"));
+    candidate = fmt.replace("{year}", String(year)).replace("{monthRoman}", monthRoman).replace(/\{seq:\d+\}/, String(seq).padStart(seqDigits, "0"));
     attempt++;
 }
   return candidate;
@@ -2001,12 +2002,18 @@ function openMaterialRequestModal() {
   const previousMrNo = items.find(item => item.mrNo)?.mrNo || "";
   const mrNoInput = document.getElementById("requestMrNo");
   if (mrNoInput) {
-    mrNoInput.value = previousMrNo;
-    mrNoInput.disabled = true;
-    mrNoInput.placeholder = "Auto dari modul Material Request";
-    callExternalApi(getMaterialRequestApiUrl(), { action: "getNextMrNo" }, "Material Request")
-      .then(res => { if (res && res.noMr && !previousMrNo) mrNoInput.value = res.noMr; })
-      .catch(() => {});
+    mrNoInput.disabled = false;
+    mrNoInput.readOnly = false;
+    if (previousMrNo) {
+      mrNoInput.value = previousMrNo;
+      mrNoInput.placeholder = "No MR sudah terisi dari item";
+    } else {
+      mrNoInput.value = "";
+      mrNoInput.placeholder = "Akan diisi otomatis dari modul Material Request (bisa diedit manual)";
+      callExternalApi(getMaterialRequestApiUrl(), { action: "getNextMrNo" }, "Material Request")
+        .then(res => { if (res && res.noMr && !mrNoInput.value) mrNoInput.value = res.noMr; })
+        .catch(() => {});
+    }
   }
   const picInput = document.getElementById("requestPic");
   if (picInput) picInput.value = "";
