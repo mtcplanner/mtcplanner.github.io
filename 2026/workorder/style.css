@@ -139,6 +139,20 @@ html, body {
   font-size: 11px;
 }
 
+.wo-items-table th:nth-child(5),
+.wo-items-table td:nth-child(5) {
+  width: 90px !important;
+  min-width: 70px !important;
+  max-width: 110px !important;
+}
+
+.wo-items-table th:nth-child(3),
+.wo-items-table td:nth-child(3) {
+  width: 180px !important;
+  min-width: 140px !important;
+  max-width: 260px !important;
+}
+
 .wo-items-table input:focus,
 .wo-items-table select:focus {
   border-color: var(--primary);

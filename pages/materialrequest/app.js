@@ -979,7 +979,7 @@ function expandAllTableRows() {
 function renderEntryTableMerged() {
   const tbody = document.getElementById("entryTableBody");
   if (filteredRecords.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="21" class="empty-box">Belum ada data Material Request pada sheet Entry.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="21" class="empty-box">Belum ada data Material Request.</td></tr>`;
     return;
   }
 

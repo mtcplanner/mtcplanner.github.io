@@ -89,6 +89,23 @@ while (findDuplicateWorkOrderNo(candidate) && attempt < maxAttempts) {
 
 let woNumberFormat = "WO{year}-{seq:5}";
 
+async function syncWorkOrderData() {
+  try {
+    const fresh = await callGasApi({ action: "getData", forceRefresh: true });
+    if (Array.isArray(fresh.records)) {
+      allRecords = fresh.records;
+      dropdownLists = fresh.dropdowns || {};
+      saveLocalSnapshot();
+      const woNoInput = document.querySelector('#createFields [data-edit-field="WO No"]');
+      if (woNoInput && document.getElementById("createModal").classList.contains("active")) {
+        woNoInput.value = generateNextWorkOrderNo();
+      }
+    }
+  } catch (e) {
+    console.warn("Sinkronisasi nomor WO gagal:", e);
+  }
+}
+
 async function fetchWoNumberFormat() {
   try {
     const res = await callGasApi({ action: "getWoNumberFormat" });
@@ -197,6 +214,7 @@ function normalizeCatalogItems(items) {
   return (Array.isArray(items) ? items : []).map(item => ({
     mrNo: (String(item.mrNo || "").trim() === "-" ? "" : String(item.mrNo || "").trim()),
     materialCode: String(item.materialCode || item.code || "").trim(),
+    itemSize: String(item.itemSize || "").trim(),
     itemName: String(item.itemName || "").trim(),
     qty: item.qty == null ? "" : item.qty,
     unit: String(item.unit || "").trim(),
@@ -210,6 +228,7 @@ function getRecordItems(record) {
   const splitLines = raw => String(raw == null ? "" : raw).split(/\r?\n/).map(v => v.trim());
   const mrParts = splitLines(fields["MR No"]);
   const codeParts = splitLines(fields["Material Code"]);
+  const sizeParts = splitLines(fields["Item Size"]);
   const nameParts = splitLines(fields["Item Name"]);
   const qtyParts = splitLines(fields.Qty);
   const unitParts = splitLines(fields.Unit);
@@ -222,6 +241,7 @@ function getRecordItems(record) {
     items.push({
       mrNo: cleanVal(mrParts[i]),
       materialCode: cleanVal(codeParts[i]),
+      itemSize: cleanVal(sizeParts[i]),
       itemName: cleanVal(nameParts[i]),
       qty: qtyParts[i] === "-" ? "" : (qtyParts[i] == null ? "" : qtyParts[i]),
       unit: cleanVal(unitParts[i]),
@@ -740,7 +760,8 @@ function renderMaterialItemRow(item, index, editable) {
       : `<button class="btn btn-success btn-xs wo-post-btn" type="button" data-item-action="post" data-item-index="${index}" title="Tandai barang Posted">Posted</button>`;
     return `<tr class="wo-item-row">
       <td>${escapeHtml(row.mrNo || "-")}</td><td>${escapeHtml(row.materialCode || "-")}</td>
-      <td>${escapeHtml(row.itemName || "-")}</td><td>${escapeHtml(row.qty === "" ? "-" : row.qty)}</td>
+      <td>${escapeHtml(row.itemName || "-")}</td><td>${escapeHtml(row.itemSize || "-")}</td>
+      <td>${escapeHtml(row.qty === "" ? "-" : row.qty)}</td>
       <td>${escapeHtml(row.unit || "-")}</td><td class="text-center">${statusBadge}</td><td class="text-center">${actionHtml}</td>
     </tr>`;
   }
@@ -748,6 +769,7 @@ function renderMaterialItemRow(item, index, editable) {
     <td><input class="wo-item-mrno" data-item-field="mrNo" value="${escapeHtml(row.mrNo)}" aria-label="No MR item ${index + 1}"></td>
     <td><input class="wo-item-code" data-item-field="materialCode" value="${escapeHtml(row.materialCode)}" autocomplete="off" aria-label="Material Code item ${index + 1}"></td>
     <td><input class="wo-item-name" data-item-field="itemName" value="${escapeHtml(row.itemName)}" autocomplete="off" aria-label="Nama item ${index + 1}"></td>
+    <td><input class="wo-item-size" data-item-field="itemSize" value="${escapeHtml(row.itemSize)}" autocomplete="off" aria-label="Item Size item ${index + 1}"></td>
     <td><input class="wo-item-qty" data-item-field="qty" type="number" min="0" step="any" value="${escapeHtml(row.qty)}" aria-label="Qty item ${index + 1}"></td>
     <td><input class="wo-item-unit" data-item-field="unit" value="${escapeHtml(row.unit)}" aria-label="Unit item ${index + 1}"></td>
     <td>
@@ -782,7 +804,7 @@ function renderDetailMaterialSection(items, editable) {
     </div>
     <div class="wo-items-scroll">
       <table class="mr-table wo-items-table">
-        <thead><tr><th>No MR</th><th>Material Code</th><th>Item Name</th><th>Qty</th><th>Unit</th><th>Status Barang</th><th>Aksi</th></tr></thead>
+        <thead><tr><th>No MR</th><th>Material Code</th><th>Item Name</th><th>Item Size</th><th>Qty</th><th>Unit</th><th>Status Barang</th><th>Aksi</th></tr></thead>
         <tbody id="detailMaterialItemsBody">${body}</tbody>
       </table>
     </div>
@@ -793,6 +815,7 @@ function collectMaterialItems(container) {
   return Array.from(container.querySelectorAll(".wo-item-row")).map(row => ({
     mrNo: row.querySelector('[data-item-field="mrNo"]')?.value.trim() || "",
     materialCode: row.querySelector('[data-item-field="materialCode"]')?.value.trim() || "",
+    itemSize: row.querySelector('[data-item-field="itemSize"]')?.value.trim() || "",
     itemName: row.querySelector('[data-item-field="itemName"]')?.value.trim() || "",
     qty: row.querySelector('[data-item-field="qty"]')?.value.trim() || "",
     unit: row.querySelector('[data-item-field="unit"]')?.value.trim() || "",
@@ -814,6 +837,7 @@ function setLegacyItemFields(fields, items) {
   if (cleanItems.length === 1) {
     fields["MR No"] = cleanItems[0].mrNo || "";
     fields["Material Code"] = cleanItems[0].materialCode || "";
+    fields["Item Size"] = cleanItems[0].itemSize || "";
     fields["Item Name"] = cleanItems[0].itemName || "";
     fields.Qty = cleanItems[0].qty == null ? "" : cleanItems[0].qty;
     fields.Unit = cleanItems[0].unit || "";
@@ -822,6 +846,7 @@ function setLegacyItemFields(fields, items) {
   }
   fields["MR No"] = cleanItems.map(it => it.mrNo || "-").join("\n");
   fields["Material Code"] = cleanItems.map(it => it.materialCode || "-").join("\n");
+  fields["Item Size"] = cleanItems.map(it => it.itemSize || "-").join("\n");
   fields["Item Name"] = cleanItems.map(it => it.itemName || "-").join("\n");
   fields.Qty = cleanItems.map(it => (it.qty === "" || it.qty == null ? "-" : String(it.qty))).join("\n");
   fields.Unit = cleanItems.map(it => it.unit || "-").join("\n");
@@ -937,6 +962,7 @@ function chooseSuggestion(index) {
     const row = input.closest(".wo-item-row");
     if (row) {
       row.querySelector('[data-item-field="materialCode"]').value = record.code || "";
+      row.querySelector('[data-item-field="itemSize"]').value = record.itemSize || "";
       row.querySelector('[data-item-field="itemName"]').value = record.itemName || "";
       row.querySelector('[data-item-field="unit"]').value = record.unit || "";
     }
@@ -961,9 +987,11 @@ function handleAutocompleteInput(event) {
     const row = input.closest(".wo-item-row");
     if (row && input.matches(".wo-item-code")) {
       row.querySelector(".wo-item-name").value = "";
+      row.querySelector(".wo-item-size").value = "";
       row.querySelector(".wo-item-unit").value = "";
     } else if (row) {
       row.querySelector(".wo-item-code").value = "";
+      row.querySelector(".wo-item-size").value = "";
       row.querySelector(".wo-item-unit").value = "";
     }
     showSuggestPopup("material", input);
@@ -974,7 +1002,7 @@ function addMaterialItemRow(containerId) {
   const tbody = document.getElementById(containerId);
   if (!tbody) return;
   const rows = collectMaterialItems(tbody);
-  rows.push({ mrNo: "", materialCode: "", itemName: "", qty: 1, unit: "", statusBarang: "" });
+  rows.push({ mrNo: "", materialCode: "", itemSize: "", itemName: "", qty: 1, unit: "", statusBarang: "" });
   renderMaterialRows(tbody, rows, true);
 }
 
@@ -1207,6 +1235,23 @@ function validateFields(fields, excludeRecord = null) {
 
 async function saveNewRecord(event) {
   event.preventDefault();
+
+  // Sinkron data terbaru dari server sebelum generate nomor WO, agar nomor selalu berlanjut
+  try {
+    const fresh = await callGasApi({ action: "getData", forceRefresh: true });
+    if (Array.isArray(fresh.records)) {
+      allRecords = fresh.records;
+      dropdownLists = fresh.dropdowns || {};
+      saveLocalSnapshot();
+      const woNoInput = document.querySelector('#createFields [data-edit-field="WO No"]');
+      if (woNoInput) {
+        woNoInput.value = generateNextWorkOrderNo();
+      }
+    }
+  } catch (e) {
+    // Lanjutkan dengan data yang ada jika sinkron gagal
+  }
+
   const form = document.getElementById("createForm");
   const fields = collectFormFields(form);
   const items = collectMaterialItems(form);
@@ -1244,6 +1289,7 @@ async function saveNewRecord(event) {
     closeCreateModal();
     Swal.close();
     showToast(`Work Order ${fields["WO No"]} berhasil disimpan.`, "success");
+    setTimeout(() => location.reload(), 800);
   } catch (error) {
     Swal.fire({ icon: "error", title: "Gagal Simpan", text: error.message });
   }
@@ -1946,7 +1992,7 @@ function renderMrModalPreview() {
               <input id="woMrGroupInput_${idx}" class="inline-input wo-mr-group-input" data-mr-group-idx="${idx}" value="${escapeHtml(group.mrNo)}" placeholder="Isi No MR atau pakai No MR Default">
             </div>
             <ul class="wo-mr-group-items">
-              ${group.items.map(it => `<li><strong>${escapeHtml(it.materialCode || "-")}</strong> · ${escapeHtml(it.itemName || "-")} (${escapeHtml(it.qty)} ${escapeHtml(it.unit || "")})</li>`).join("")}
+              ${group.items.map(it => `<li><strong>${escapeHtml(it.materialCode || "-")}</strong> · ${escapeHtml(it.itemSize || "-")} · ${escapeHtml(it.itemName || "-")} (${escapeHtml(it.qty)} ${escapeHtml(it.unit || "")})</li>`).join("")}
             </ul>
           </div>
         `).join("")}
@@ -1962,7 +2008,7 @@ function renderMrModalPreview() {
           <div class="wo-mr-group-card">
             <div class="wo-mr-group-head"><label>Daftar Item (Merge Mode)</label></div>
             <ul class="wo-mr-group-items">
-              ${sourceItems.map(it => `<li><strong>${escapeHtml(it.materialCode || "-")}</strong> · ${escapeHtml(it.itemName || "-")} (${escapeHtml(it.qty)} ${escapeHtml(it.unit || "")})</li>`).join("")}
+              ${sourceItems.map(it => `<li><strong>${escapeHtml(it.materialCode || "-")}</strong> · ${escapeHtml(it.itemSize || "-")} · ${escapeHtml(it.itemName || "-")} (${escapeHtml(it.qty)} ${escapeHtml(it.unit || "")})</li>`).join("")}
             </ul>
           </div>
         </div>
@@ -2442,6 +2488,9 @@ document.getElementById("addRecordButton").addEventListener("click", () => {
   card.classList.remove("minimized", "maximized");
   document.getElementById("createModal").classList.remove("minimized-backdrop");
   setModalOpen("createModal", true);
+
+  // Hitung ulang nomor WO dari server di belakang layar setiap kali form dibuka
+  syncWorkOrderData();
 });
 document.getElementById("createForm").addEventListener("submit", saveNewRecord);
 document.getElementById("addCreateItemButton").addEventListener("click", () => addMaterialItemRow("createMaterialItemsBody"));
