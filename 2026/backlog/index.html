@@ -161,13 +161,31 @@
             <div class="form-field"><label for="fieldExecutionPlan">Execution Plan</label><input id="fieldExecutionPlan" name="Execution Plan" type="date" /></div>
             <div class="form-field"><label for="fieldDuration">Est. Duration (Hours)</label><input id="fieldDuration" name="Est.Duration (Hours)" type="number" min="0" step="any" /></div>
             <div class="form-field"><label for="fieldMaterialStatus">Material Status</label><select id="fieldMaterialStatus" name="Material Status"></select></div>
-            <div class="form-field"><label for="fieldStatus">Status</label><select id="fieldStatus" name="Status"></select></div>
             <div class="form-field"><label for="fieldAnomaly">Anomaly / WO Description</label><textarea id="fieldAnomaly" name="Anomaly/WO Description" rows="3"></textarea></div>
             <div class="form-field"><label for="fieldAction">Action Required</label><textarea id="fieldAction" name="Action Required" rows="3"></textarea></div>
             <div class="form-field"><label for="fieldSparepart">Sparepart Need</label><textarea id="fieldSparepart" name="Sparepart Need" rows="3"></textarea></div>
             <div class="form-field"><label for="fieldRemarks">Remarks</label><textarea id="fieldRemarks" name="Remarks" rows="3"></textarea></div>
             <div class="form-field"><label for="fieldDateClosed">Date Closed</label><input id="fieldDateClosed" name="Date Closed" type="date" /></div>
+            <div class="form-field"><label for="fieldStatus">Status</label><select id="fieldStatus" name="Status"></select></div>
           </div>
+
+          <section class="bl-items-section">
+            <div class="bl-items-heading">
+              <div>
+                <strong>Material Items</strong>
+                <span>Tambahkan satu atau beberapa item material untuk Material Request.</span>
+              </div>
+              <button type="button" class="btn btn-success btn-sm" id="blAddItemButton">
+                <i class="bi bi-plus-lg"></i> Tambah Baris
+              </button>
+            </div>
+            <div class="bl-items-scroll">
+              <table class="mr-table bl-items-table">
+                <thead><tr><th>No MR</th><th>Material Code</th><th>Item Name</th><th>Item Size</th><th>Qty</th><th>Unit</th><th>Status Barang</th><th>Aksi</th></tr></thead>
+                <tbody id="blMaterialItemsBody"></tbody>
+              </table>
+            </div>
+          </section>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost" onclick="closeBacklogModal()">Batal</button>

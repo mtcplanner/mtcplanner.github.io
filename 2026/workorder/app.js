@@ -1760,7 +1760,6 @@ async function addSelectedToBacklog() {
     "Est.Duration (Hours)": fields["Planning Hours"] || "",
     "Sparepart Need": materialSummary,
     "Material Status": "",
-    "Document No": String(fields["WO No"] || ""),
     Status: "Open",
     "Date Closed": "",
     Remarks: `Dibuat dari Work Order ${fields["WO No"] || ""}.`,
