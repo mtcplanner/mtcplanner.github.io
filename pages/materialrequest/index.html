@@ -35,7 +35,7 @@
        <button type="button" class="btn btn-ghost" onclick="exportToExcel()">
          <i class="bi bi-file-earmark-excel"></i> Export .xlsx
        </button>
-       <button type="button" class="btn btn-ghost" id="btnFormatMr" onclick="openFormatModal()">
+       <button type="button" class="btn btn-ghost" id="btnFormatMr" style="display:none;" onclick="openFormatModal()">
          <i class="bi bi-gear"></i> Format MR
        </button>
        <button type="button" class="btn btn-primary" onclick="openCreateMrModal()">
@@ -302,13 +302,5 @@
 
   <script src="../../shared/materialcode-cache.js"></script>
   <script src="app.js"></script>
-  <script>
-    (function() {
-      const params = new URLSearchParams(window.location.search);
-      const role = params.get('role');
-      const btn = document.getElementById('btnFormatMr');
-      if (btn && role === 'Developer') btn.style.display = 'inline-block';
-    })();
-  </script>
 </body>
 </html>

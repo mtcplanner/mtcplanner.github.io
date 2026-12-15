@@ -48,8 +48,10 @@ function resolveUserRole() {
   const params = new URLSearchParams(window.location.search);
   const urlRole = params.get("role");
   if (urlRole) sessionStorage.setItem("MTC_USER_ROLE", urlRole.trim());
-  const portalUser = window.parent && window.parent.currentUser;
-  if (portalUser && portalUser.role) return String(portalUser.role).trim();
+  const portalUser = window.parent && (window.parent.currentUser || window.parent._currentUser);
+  if (portalUser && (portalUser.role || portalUser.level)) {
+    return String(portalUser.role || portalUser.level).trim();
+  }
   return (sessionStorage.getItem("MTC_USER_ROLE") || localStorage.getItem("MTC_USER_ROLE") || "").trim();
 }
 
@@ -57,6 +59,8 @@ function applyDeveloperAccess() {
   const isDev = resolveUserRole().toLowerCase() === "developer";
   const btn = document.getElementById("btnApiConfig");
   if (btn) btn.style.display = isDev ? "inline-flex" : "none";
+  const formatBtn = document.getElementById("btnFormatMr");
+  if (formatBtn) formatBtn.style.display = isDev ? "inline-flex" : "none";
 }
 
 function showToast(message, type = "success", title = "") {
