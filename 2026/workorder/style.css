@@ -148,9 +148,13 @@ html, body {
 
 .wo-items-table th:nth-child(3),
 .wo-items-table td:nth-child(3) {
-  width: 180px !important;
-  min-width: 140px !important;
-  max-width: 260px !important;
+  width: 68ch !important;
+  min-width: 68ch !important;
+  max-width: 68ch !important;
+  white-space: pre-wrap !important;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 
 .wo-items-table input:focus,
