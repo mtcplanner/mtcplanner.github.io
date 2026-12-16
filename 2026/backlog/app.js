@@ -1134,6 +1134,19 @@ function collectBacklogMaterialItems() {
   }).filter(item => item["Material Code"] || item["Item Name"] || item.Qty || item["MR No"]);
 }
 
+function formatSparepartNeed(items) {
+  if (!items || !items.length) return "";
+  return items.map(item => {
+    const mrNo = String(item["MR No"] || item.mrNo || "").trim();
+    const materialCode = String(item["Material Code"] || item.materialCode || "").trim();
+    const itemName = String(item["Item Name"] || item.itemName || "").trim();
+    const itemSize = String(item["Item Size"] || item.itemSize || "").trim();
+    const qty = String(item.Qty || item.qty || "").trim();
+    const unit = String(item.Unit || item.unit || "PCS").trim();
+    return `-${mrNo},${materialCode},${itemName},${itemSize} (${qty} ${unit})`;
+  }).join("\n");
+}
+
 function renderBacklogDetailMaterialItems(linkCode) {
   return `<tr><td colspan="6" class="empty-box">Memuat item material...</td></tr>`;
 }
@@ -1226,6 +1239,8 @@ async function submitBacklog(event) {
     return showToast("Execution Plan wajib diisi saat Status Scheduled.", "error", "Execution Plan Wajib");
   }
 
+  const materialItems = collectBacklogMaterialItems();
+
   // Generate Link_Items untuk item material saat backlog baru
   if (!rowIndex && materialItems.length) {
     const abbr = EVENT_ABBR[fields.Event] || String(fields.Event).substring(0, 3).toUpperCase();
@@ -1244,10 +1259,10 @@ async function submitBacklog(event) {
     fields["Link_Items"] = `BLI/${abbr}/${year}/${month}/` + String(maxSeq + 1).padStart(5, "0");
   }
 
+  fields["Sparepart Need"] = formatSparepartNeed(materialItems);
+
   if (form.id === "backlogForm") closeBacklogModal();
   hideBacklogAssetPopup();
-
-  const materialItems = collectBacklogMaterialItems();
 
   showSaveLoading(rowIndex ? "Memperbarui Backlog" : "Menyimpan Backlog");
   try {
