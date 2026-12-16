@@ -52,57 +52,15 @@ let isSubmittingMaterialRequest = false;
 let existingMrNosCache = new Set();
 let mrRecordsCache = [];
 
-function generateNextWorkOrderNo() {
-  var now = new Date();
-  var year = now.getFullYear();
-  var monthRoman = ["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"][now.getMonth()];
-  var fmt = (woNumberFormat || "WO{year}-{seq:5}").trim();
-  var seqDigits = 5;
-  var mSeq = fmt.match(/\{seq:(\d+)\}/);
-  if (mSeq) seqDigits = parseInt(mSeq[1], 10);
-  var escaped = fmt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  var regexStr = escaped
-    .replace("\\{year\\}", String(year))
-    .replace("\\{monthRoman\\}", monthRoman)
-    .replace("\\{seq:" + seqDigits + "\\}", "(\\\\d+)");
-  var pattern = new RegExp("^" + regexStr + "$", "i");
-  var maxSeq = 0;
-  for (var i = 0; i < allRecords.length; i++) {
-    var woNo = String(getRecordValue(allRecords[i], "WO No") || "").trim();
-    var m = woNo.match(pattern);
-    if (m) {
-      var seq = parseInt(m[1], 10);
-      if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
-    }
-  }
-  var seq = maxSeq + 1;
-  var candidate = fmt.replace("{year}", String(year)).replace("{monthRoman}", monthRoman).replace(/\{seq:\d+\}/, String(seq).padStart(seqDigits, "0"));
-let maxAttempts = 1000;
-let attempt = 0;
-while (findDuplicateWorkOrderNo(candidate) && attempt < maxAttempts) {
-    seq = seq + 1;
-    candidate = fmt.replace("{year}", String(year)).replace("{monthRoman}", monthRoman).replace(/\{seq:\d+\}/, String(seq).padStart(seqDigits, "0"));
-    attempt++;
-}
-  return candidate;
-}
-
 let woNumberFormat = "WO{year}-{seq:5}";
 
-async function syncWorkOrderData() {
+async function fetchNextWorkOrderNoFromServer() {
   try {
-    const fresh = await callGasApi({ action: "getData", forceRefresh: true });
-    if (Array.isArray(fresh.records)) {
-      allRecords = fresh.records;
-      dropdownLists = fresh.dropdowns || {};
-      saveLocalSnapshot();
-      const woNoInput = document.querySelector('#createFields [data-edit-field="WO No"]');
-      if (woNoInput && document.getElementById("createModal").classList.contains("active")) {
-        woNoInput.value = generateNextWorkOrderNo();
-      }
-    }
+    const res = await callGasApi({ action: "getNextNo" });
+    return (res && res.no) ? String(res.no).trim() : "";
   } catch (e) {
-    console.warn("Sinkronisasi nomor WO gagal:", e);
+    console.warn("Gagal ambil nomor WO dari server:", e);
+    return "";
   }
 }
 
@@ -1141,8 +1099,8 @@ function renderCreateForm() {
   renderMaterialRows(document.getElementById("createMaterialItemsBody"), [], true);
   const woNoInput = document.querySelector('#createFields [data-edit-field="WO No"]');
   if (woNoInput) {
-    woNoInput.value = generateNextWorkOrderNo();
-    woNoInput.readOnly = true;
+    woNoInput.value = "";
+    woNoInput.readOnly = false;
   }
 }
 
@@ -1235,22 +1193,6 @@ function validateFields(fields, excludeRecord = null) {
 
 async function saveNewRecord(event) {
   event.preventDefault();
-
-  // Sinkron data terbaru dari server sebelum generate nomor WO, agar nomor selalu berlanjut
-  try {
-    const fresh = await callGasApi({ action: "getData", forceRefresh: true });
-    if (Array.isArray(fresh.records)) {
-      allRecords = fresh.records;
-      dropdownLists = fresh.dropdowns || {};
-      saveLocalSnapshot();
-      const woNoInput = document.querySelector('#createFields [data-edit-field="WO No"]');
-      if (woNoInput) {
-        woNoInput.value = generateNextWorkOrderNo();
-      }
-    }
-  } catch (e) {
-    // Lanjutkan dengan data yang ada jika sinkron gagal
-  }
 
   const form = document.getElementById("createForm");
   const fields = collectFormFields(form);
@@ -2489,8 +2431,16 @@ document.getElementById("addRecordButton").addEventListener("click", () => {
   document.getElementById("createModal").classList.remove("minimized-backdrop");
   setModalOpen("createModal", true);
 
-  // Hitung ulang nomor WO dari server di belakang layar setiap kali form dibuka
-  syncWorkOrderData();
+  // Ambil nomor WO berikutnya di background setelah modal tampil
+  fetchNextWorkOrderNoFromServer().then(nextNo => {
+    if (nextNo) {
+      const woNoInput = document.querySelector('#createFields [data-edit-field="WO No"]');
+      if (woNoInput && document.getElementById("createModal").classList.contains("active")) {
+        woNoInput.value = String(nextNo).trim();
+        woNoInput.readOnly = true;
+      }
+    }
+  });
 });
 document.getElementById("createForm").addEventListener("submit", saveNewRecord);
 document.getElementById("addCreateItemButton").addEventListener("click", () => addMaterialItemRow("createMaterialItemsBody"));
