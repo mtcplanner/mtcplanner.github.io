@@ -761,9 +761,8 @@ function renderBacklogDetail() {
     bindDocumentNoAuto(document.getElementById("backlogInlineForm"), true);
     document.getElementById("activeBacklogInfo").textContent = `Edit Backlog: ${equipment}`;
     const linkItems = getRecordValue(record, "Link_Items");
-    if (linkItems) {
-      loadBacklogDetailItems(linkItems, "blInlineMaterialItemsBody");
-    }
+    const documentNo = getRecordValue(record, "Document No");
+    loadBacklogDetailItems(linkItems, documentNo, "blInlineMaterialItemsBody");
     return;
   }
 
@@ -793,14 +792,14 @@ function renderBacklogDetail() {
 
   const linkCode = getRecordValue(record, "Link_Code");
   const linkItems = getRecordValue(record, "Link_Items");
+  const documentNo = getRecordValue(record, "Document No");
   let mrBtnHtml = `<button type="button" class="btn btn-primary btn-sm" onclick="openCreateMrFromBacklog('${escapeJs(String(selectedRowIndex))}')"><i class="bi bi-cart-plus"></i> Create Material Request</button>`;
   
   if (linkCode) {
     mrBtnHtml = `<button type="button" class="btn btn-ghost btn-sm" disabled title="Backlog dari Work Order. Gunakan Create MR dari Work Order."><i class="bi bi-cart-plus"></i> Create MR (dari WO)</button>`;
   }
 
-  const blItemsHtml = linkItems
-    ? `<section class="bl-detail-items-section">
+  const blItemsHtml = `<section class="bl-detail-items-section">
       <div class="bl-detail-items-heading">
         <strong>Material Items</strong>
         <span>Item material terkait backlog ini.</span>
@@ -811,8 +810,7 @@ function renderBacklogDetail() {
           <tbody id="blDetailMaterialItemsBody">${renderBacklogDetailMaterialItems(linkItems)}</tbody>
         </table>
       </div>
-    </section>`
-    : `<div class="empty-box">Backlog belum memiliki Link_Items. Item material akan tersedia setelah data disimpan.</div>`;
+    </section>`;
 
   container.innerHTML = `
     <div class="doc-summary-box">
@@ -832,9 +830,7 @@ function renderBacklogDetail() {
   `;
   document.getElementById("activeBacklogInfo").textContent = `Backlog: ${equipment}`;
 
-  if (linkItems) {
-    loadBacklogDetailItems(linkItems);
-  }
+  loadBacklogDetailItems(linkItems, documentNo);
 }
 
 function formatBacklogNarrative(value) {
@@ -883,7 +879,6 @@ function renderBacklogInlineEdit(record) {
 
 function renderInlineBacklogMaterialItems(record) {
   const linkItems = getRecordValue(record, "Link_Items");
-  if (!linkItems) return `<div class="empty-box">Belum ada item material.</div>`;
   return `<section class="bl-detail-items-section">
     <div class="bl-detail-items-heading"><strong>Material Items</strong><span>Item material terkait backlog ini.</span></div>
     <div class="bl-detail-items-table-wrap">
@@ -1367,9 +1362,31 @@ function renderBacklogDetailMaterialItems(linkItems) {
   return `<tr><td colspan="7" class="empty-box">Memuat item material...</td></tr>`;
 }
 
-async function loadBacklogDetailItems(linkItems, tbodyId = "blDetailMaterialItemsBody") {
+async function loadBacklogDetailItems(linkItems, documentNo = "", tbodyId = "blDetailMaterialItemsBody") {
+  const tbody = document.getElementById(tbodyId);
+  if (!tbody) return;
+  linkItems = String(linkItems || "").trim();
+  documentNo = String(documentNo || "").trim();
   try {
-    const response = await callGasApi({ action: "getBacklogItems", linkCode: linkItems });
+    let response = null;
+    const paramsList = [
+      { action: "getBacklogItems", linkCode: linkItems, linkItems: linkItems, documentNo: documentNo },
+      { action: "getBacklogItems", linkItems: linkItems, documentNo: documentNo },
+      { action: "getBacklogItems", linkCode: linkItems, linkItems: linkItems },
+      { action: "getBacklogItems", linkItems: linkItems }
+    ];
+    for (const params of paramsList) {
+      try {
+        response = await callGasApi(params);
+        if (response) break;
+      } catch (e) {
+        continue;
+      }
+    }
+    if (!response) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-box backlog-error">Gagal memuat item material dari server.</td></tr>`;
+      return;
+    }
     const items = Array.isArray(response.items)
       ? response.items
       : Array.isArray(response.records)
@@ -1378,9 +1395,23 @@ async function loadBacklogDetailItems(linkItems, tbodyId = "blDetailMaterialItem
           ? response.data
           : Array.isArray(response.result)
             ? response.result
-            : [];
-    const tbody = document.getElementById(tbodyId);
-    if (!tbody) return;
+            : Array.isArray(response.backlogItems)
+              ? response.backlogItems
+              : Array.isArray(response.materialItems)
+                ? response.materialItems
+                : Array.isArray(response.rows)
+                  ? response.rows
+                  : [];
+    if (!items.length && response && typeof response === "object") {
+      const skipKeys = ["status", "success", "message", "dropdowns", "columns"];
+      for (const key of Object.keys(response)) {
+        if (skipKeys.includes(key)) continue;
+        if (Array.isArray(response[key]) && response[key].length > 0) {
+          items.push(...response[key]);
+          break;
+        }
+      }
+    }
     if (!items.length) {
       tbody.innerHTML = `<tr><td colspan="7" class="empty-box">Belum ada item material.</td></tr>`;
       return;
@@ -1397,8 +1428,7 @@ async function loadBacklogDetailItems(linkItems, tbodyId = "blDetailMaterialItem
       </tr>
     `).join("");
   } catch (error) {
-    const tbody = document.getElementById(tbodyId);
-    if (tbody) tbody.innerHTML = `<tr><td colspan="7" class="empty-box backlog-error">${escapeHtml(error.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-box backlog-error">${escapeHtml(error.message)}</td></tr>`;
   }
 }
 
@@ -1480,8 +1510,13 @@ async function submitBacklog(event) {
   const materialItems = collectBacklogMaterialItems();
   if (materialItems === null) return;
 
-  // Generate Link_Items untuk item material saat backlog baru
-  if (!rowIndex && materialItems.length) {
+  // Generate Link_Items saat backlog baru memiliki item, atau saat edit menambahkan item
+  // ke backlog lama yang belum memiliki Link_Items.
+  const existingRecord = rowIndex
+    ? allRecords.find(record => String(getRecordRowIndex(record, 0)) === String(rowIndex))
+    : null;
+  const existingLinkItems = existingRecord ? String(getRecordValue(existingRecord, "Link_Items") || "").trim() : "";
+  if (materialItems.length && (!rowIndex || !existingLinkItems)) {
     const abbr = EVENT_ABBR[fields.Event] || String(fields.Event).substring(0, 3).toUpperCase();
     const date = new Date(fields["Date Found"] || new Date().toISOString().slice(0, 10));
     const year = date.getFullYear();
@@ -1536,8 +1571,9 @@ async function submitBacklog(event) {
             linkItems: linkItems,
             items: materialItems
           });
-          loadData(false);
-          loadBacklogDetailItems(linkItems);
+          await loadData(false);
+          const savedDocumentNo = savedRecord ? String(getRecordValue(savedRecord, "Document No") || "") : "";
+          loadBacklogDetailItems(linkItems, savedDocumentNo);
         } catch (itemError) {
           Swal.fire({
             icon: "error",
@@ -1545,7 +1581,7 @@ async function submitBacklog(event) {
             html: `<div style="text-align:left;">
               Backlog tersimpan, tetapi item material gagal dikirim ke Sheet Backlog Items.<br>
               <strong>${escapeHtml(itemError.message)}</strong><br><br>
-              Klik <b>Muat Ulang</b> pada tabel Material Items di tab Detail untuk mencoba kembali.
+              Buka kembali tab Detail Backlog untuk memuat ulang item material.
             </div>`,
             confirmButtonText: "Mengerti",
             buttonsStyling: false,
