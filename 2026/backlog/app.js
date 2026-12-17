@@ -671,7 +671,9 @@ function renderBacklogTable() {
         ? `<span class="backlog-pill ${statusClass(value)}">${escapeHtml(value || "Open")}</span>`
         : cellIndex === 8 && value
           ? `<span class="backlog-pill ${priorityClass(value)}">${escapeHtml(value)}</span>`
-          : escapeHtml(isNarrative ? formatBacklogNarrative(value) : String(value ?? ""));
+          : cellIndex === 9 && value
+            ? `<span>${escapeHtml(getDateText(value))}</span>`
+            : escapeHtml(isNarrative ? formatBacklogNarrative(value) : String(value ?? ""));
       const wrapClass = cellIndex === 13
         ? " class=\"backlog-wrap-cell\""
         : cellIndex === 14
@@ -802,9 +804,6 @@ function renderBacklogDetail() {
       <div class="bl-detail-items-heading">
         <strong>Material Items</strong>
         <span>Item material terkait backlog ini.</span>
-        <button type="button" class="btn btn-ghost btn-sm" onclick="loadBacklogDetailItems('${escapeJs(linkItems)}');return false" title="Muat ulang item material">
-          <i class="bi bi-arrow-clockwise"></i> Muat Ulang
-        </button>
       </div>
       <div class="bl-detail-items-table-wrap">
         <table class="mr-table bl-detail-items-table">
@@ -1365,13 +1364,21 @@ function formatSparepartNeed(items) {
 }
 
 function renderBacklogDetailMaterialItems(linkItems) {
-  return `<tr><td colspan="6" class="empty-box">Memuat item material...</td></tr>`;
+  return `<tr><td colspan="7" class="empty-box">Memuat item material...</td></tr>`;
 }
 
 async function loadBacklogDetailItems(linkItems, tbodyId = "blDetailMaterialItemsBody") {
   try {
     const response = await callGasApi({ action: "getBacklogItems", linkCode: linkItems });
-    const items = Array.isArray(response.items) ? response.items : [];
+    const items = Array.isArray(response.items)
+      ? response.items
+      : Array.isArray(response.records)
+        ? response.records
+        : Array.isArray(response.data)
+          ? response.data
+          : Array.isArray(response.result)
+            ? response.result
+            : [];
     const tbody = document.getElementById(tbodyId);
     if (!tbody) return;
     if (!items.length) {
@@ -1530,6 +1537,7 @@ async function submitBacklog(event) {
             items: materialItems
           });
           loadData(false);
+          loadBacklogDetailItems(linkItems);
         } catch (itemError) {
           Swal.fire({
             icon: "error",

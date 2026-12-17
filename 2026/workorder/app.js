@@ -1751,7 +1751,8 @@ async function addSelectedToBacklog() {
     Status: "Open",
     "Date Closed": "",
     Remarks: `Dibuat dari Work Order ${fields["WO No"] || ""}.`,
-    "Link_Code": fields.Link_Code
+    "Link_Code": fields.Link_Code,
+    "Link_Items": `BL-${Date.now()}`
   };
 
   showSaveLoading("Menambahkan Backlog");
@@ -1769,6 +1770,29 @@ async function addSelectedToBacklog() {
     renderList();
     renderTable();
     renderDetail();
+
+    // Kirim item material ke sheet Backlog Items
+    const linkItems = String(backlogFields["Link_Items"] || "").trim();
+    if (linkItems && unpostedItems.length) {
+      const backlogItems = unpostedItems.map(item => ({
+        "MR No": item.mrNo || "",
+        "Material Code": item.materialCode || "",
+        "Item Name": item.itemName || "",
+        "Item Size": item.itemSize || "",
+        Qty: item.qty === "" || item.qty == null ? "" : item.qty,
+        Unit: item.unit || "",
+        "Status Barang": item.statusBarang || "Waiting"
+      })).filter(item => item["Material Code"] || item["Item Name"]);
+
+      if (backlogItems.length) {
+        await callExternalApi(getBacklogApiUrl(), {
+          action: "postBacklogMaterialItems",
+          linkItems: linkItems,
+          items: backlogItems
+        }, "Backlog");
+      }
+    }
+
     Swal.close();
     showToast("Backlog berhasil dibuat dan terhubung ke Work Order.", "success");
   } catch (error) {
