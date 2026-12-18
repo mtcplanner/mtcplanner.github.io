@@ -249,6 +249,19 @@ table.mr-table tbody td.wrap-cell {
 .text-center { text-align: center; }
 .fw-bold { font-weight: 700; }
 
+/* === MATERIAL ITEMS TABLE COLUMN STYLING === */
+table.mr-table tbody td {
+  text-align: center;
+  vertical-align: middle;
+}
+table.mr-table tbody td:nth-child(3) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 28ch;
+  text-align: left;
+}
+
 /* === DETAIL DOCUMENT & INLINE EDITING === */
 .detail-scroll { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 .doc-summary-box {

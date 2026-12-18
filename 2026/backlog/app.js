@@ -113,6 +113,30 @@ function generateBacklogMRNo(eventValue, dateValue) {
 
 let backlogMaterialItems = [];
 
+const STORAGE_KEY_MATERIAL_ITEMS = "MTC_BACKLOG_MATERIAL_ITEMS_V1";
+
+function getBacklogMaterialItemsCache(linkItems) {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_MATERIAL_ITEMS);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== "object") return null;
+    return Array.isArray(data[linkItems]) ? data[linkItems] : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveBacklogMaterialItemsCache(linkItems, items) {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_MATERIAL_ITEMS);
+    const data = raw ? JSON.parse(raw) : {};
+    if (!data || typeof data !== "object") data = {};
+    data[linkItems] = items;
+    localStorage.setItem(STORAGE_KEY_MATERIAL_ITEMS, JSON.stringify(data));
+  } catch (_) { /* ignore */ }
+}
+
 let backlogMaterialCatalog = [];
 let legacyMaterialCatalogTimestamp = 0;
 let activeBacklogMaterialInput = null;
@@ -362,55 +386,30 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 async function loadData(forceRefresh = false, silentBackground = false) {
-  if (!silentBackground) {
-    document.getElementById("backlogListContainer").innerHTML = `<div class="empty-box">Memuat data Backlog...</div>`;
-    document.getElementById("backlogTableBody").innerHTML = `<tr><td colspan="15" class="empty-box">Memuat data Backlog...</td></tr>`;
-  } else {
-    document.getElementById("backlogSummaryMeta").textContent = "• Menyinkronkan data terbaru...";
+  // Cache-first: jika sudah ada data di memori dan bukan paksa refresh, render segera dari cache
+  if (allRecords.length > 0 && !forceRefresh && !silentBackground) {
+    applyFilters();
   }
 
-  try {
-    const response = await callGasApi({ action: "getData", forceRefresh: Boolean(forceRefresh) });
-    applyServerData(response);
-    saveLocalSnapshot();
-    if (!silentBackground || forceRefresh) showToast("Data Backlog berhasil diperbarui.", "success");
-  } catch (error) {
-    if (silentBackground) {
-      document.getElementById("backlogSummaryMeta").textContent = `• ${filteredRecords.length} Backlog`;
-      showToast(`Cache ditampilkan, tetapi sinkronisasi gagal: ${error.message}`, "error", "Sinkronisasi Gagal");
-    } else {
-      const message = escapeHtml(error.message);
-      document.getElementById("backlogListContainer").innerHTML = `<div class="empty-box backlog-error">${message}</div>`;
-      document.getElementById("backlogTableBody").innerHTML = `<tr><td colspan="15" class="empty-box backlog-error">${message}</td></tr>`;
-      showToast(error.message, "error", "Koneksi Gagal");
+  // Sinkron di background (tidak men-block tampilan)
+  (async () => {
+    try {
+      const response = await callGasApi({ action: "getData", forceRefresh: Boolean(forceRefresh) });
+      applyServerData(response);
+      saveLocalSnapshot();
+      if (!silentBackground || forceRefresh) showToast("Data Backlog berhasil diperbarui.", "success");
+    } catch (error) {
+      if (!silentBackground) {
+        showToast(error.message, "error", "Koneksi Gagal");
+      }
     }
-  }
-
-  try {
-    await loadFixedAssetCatalog(forceRefresh);
-  } catch (error) {
-    const usingCache = fixedAssetCatalog.length > 0;
-    showToast(
-      usingCache
-        ? `Katalog Fixed Asset belum tersinkron; memakai cache. ${error.message}`
-        : error.message,
-      "error",
-      usingCache ? "Cache Fixed Asset" : "Katalog Fixed Asset"
-    );
-  }
-
-  try {
-    await loadBacklogMaterialCatalog(forceRefresh);
-  } catch (error) {
-    const usingCache = backlogMaterialCatalog.length > 0;
-    showToast(
-      usingCache
-        ? `Katalog Material Code belum tersinkron; memakai cache. ${error.message}`
-        : error.message,
-      "error",
-      usingCache ? "Cache Material Code" : "Katalog Material Code"
-    );
-  }
+    try {
+      await loadFixedAssetCatalog(forceRefresh);
+    } catch (_) { /* keep cache */ }
+    try {
+      await loadBacklogMaterialCatalog(forceRefresh);
+    } catch (_) { /* keep cache */ }
+  })();
 }
 
 function applyServerData(response) {
@@ -742,7 +741,7 @@ function switchView(mode) {
   renderBacklogDetail();
 }
 
-function renderBacklogDetail() {
+async function renderBacklogDetail() {
   const container = document.getElementById("backlogDetailBody");
   if (!selectedRowIndex) {
     container.innerHTML = `<div class="empty-box">Pilih Backlog di panel kiri untuk melihat detail.</div>`;
@@ -756,14 +755,45 @@ function renderBacklogDetail() {
 
   const equipment = getRecordValue(record, "Equipment Name") || "(Tanpa Equipment Name)";
   if (isInlineEditingBacklog) {
-    container.innerHTML = renderBacklogInlineEdit(record);
+    const linkItems = getRecordValue(record, "Link_Items");
+    const documentNo = getRecordValue(record, "Document No");
+
+    // Cache-first: coba ambil dari localStorage cache berdasarkan Link_Items
+    let cachedItems = null;
+    if (linkItems) {
+      cachedItems = getBacklogMaterialItemsCache(linkItems);
+    }
+    if (cachedItems && cachedItems.length > 0) {
+      backlogMaterialItems = cachedItems;
+    } else if (!backlogMaterialItems || backlogMaterialItems.length === 0) {
+      backlogMaterialItems = [{ "MR No": "", "Material Code": "", "Item Name": "", "Item Size": "", Qty: "", Unit: "PCS", "Status Barang": "Waiting" }];
+    }
+    container.innerHTML = renderBacklogInlineEdit(record, backlogMaterialItems);
     bindBacklogAssetPicker(document.getElementById("backlogInlineForm"));
     bindBacklogStatusAutoFields(document.getElementById("backlogInlineForm"));
     bindDocumentNoAuto(document.getElementById("backlogInlineForm"), true);
     document.getElementById("activeBacklogInfo").textContent = `Edit Backlog: ${equipment}`;
-    const linkItems = getRecordValue(record, "Link_Items");
-    const documentNo = getRecordValue(record, "Document No");
-    loadBacklogDetailItems(linkItems, documentNo, "blInlineMaterialItemsBody");
+    bindBacklogMaterialAutocomplete("blInlineMaterialItemsBody");
+
+    // Sinkron di background dari server (tidak blocking tampilan)
+    if (linkItems) {
+      callGasApi({ action: "getBacklogItems", linkItems: linkItems, documentNo: documentNo })
+        .then(response => {
+          const items = Array.isArray(response.items) ? response.items : [];
+          if (items.length > 0) {
+            backlogMaterialItems = items;
+            saveBacklogMaterialItemsCache(linkItems, items);
+            const tbody = document.getElementById("blInlineMaterialItemsBody");
+            if (tbody) {
+              tbody.innerHTML = renderInlineMaterialRows(backlogMaterialItems, "blInlineMaterialItemsBody");
+              bindBacklogMaterialAutocomplete("blInlineMaterialItemsBody");
+            }
+          }
+        })
+        .catch(() => {
+          // Biarkan data cache tetap ditampilkan
+        });
+    }
     return;
   }
 
@@ -831,7 +861,54 @@ function renderBacklogDetail() {
   `;
   document.getElementById("activeBacklogInfo").textContent = `Backlog: ${equipment}`;
 
-  loadBacklogDetailItems(linkItems, documentNo);
+  // Cache-first untuk tabel material items di view mode
+  const detailTbody = document.getElementById("blDetailMaterialItemsBody");
+  if (linkItems) {
+    const cachedDetailItems = getBacklogMaterialItemsCache(linkItems);
+    if (cachedDetailItems && cachedDetailItems.length > 0) {
+      detailTbody.innerHTML = cachedDetailItems.map((item, index) => `
+        <tr>
+          <td>${escapeHtml(String(item["MR No"] || ""))}</td>
+          <td>${escapeHtml(String(item["Material Code"] || ""))}</td>
+          <td>${escapeHtml(String(item["Item Name"] || ""))}</td>
+          <td>${escapeHtml(String(item["Item Size"] || ""))}</td>
+          <td>${escapeHtml(String(item.Qty || ""))}</td>
+          <td>${escapeHtml(String(item.Unit || ""))}</td>
+          <td><span class="backlog-pill">${escapeHtml(String(item["Status Barang"] || ""))}</span></td>
+        </tr>
+      `).join("");
+    }
+  }
+
+  // Sinkron di background dari server (tidak blocking tampilan)
+  if (linkItems) {
+    callGasApi({ action: "getBacklogItems", linkItems: linkItems, documentNo: documentNo })
+      .then(response => {
+        const items = Array.isArray(response.items) ? response.items : [];
+        if (items.length > 0) {
+          saveBacklogMaterialItemsCache(linkItems, items);
+          const tbody = document.getElementById("blDetailMaterialItemsBody");
+          if (tbody) {
+            tbody.innerHTML = items.map((item, index) => `
+              <tr>
+                <td>${escapeHtml(String(item["MR No"] || ""))}</td>
+                <td>${escapeHtml(String(item["Material Code"] || ""))}</td>
+                <td>${escapeHtml(String(item["Item Name"] || ""))}</td>
+                <td>${escapeHtml(String(item["Item Size"] || ""))}</td>
+                <td>${escapeHtml(String(item.Qty || ""))}</td>
+                <td>${escapeHtml(String(item.Unit || ""))}</td>
+                <td><span class="backlog-pill">${escapeHtml(String(item["Status Barang"] || ""))}</span></td>
+              </tr>
+            `).join("");
+          }
+        }
+      })
+      .catch(() => {
+        // Biarkan data cache tetap ditampilkan
+      });
+  } else if (detailTbody) {
+    detailTbody.innerHTML = `<tr><td colspan="7" class="empty-box">Belum ada item material.</td></tr>`;
+  }
 }
 
 function formatBacklogNarrative(value) {
@@ -850,7 +927,7 @@ function formatBacklogNarrative(value) {
   return text;
 }
 
-function renderBacklogInlineEdit(record) {
+function renderBacklogInlineEdit(record, items = []) {
   const bottomDateFields = ["Execution Plan", "Date Closed"];
   const fields = BACKLOG_EDITABLE_FIELDS.filter(field => field !== "Sparepart Need" && !bottomDateFields.includes(field)).map(field =>
     renderBacklogFormField(field, getRecordValue(record, field), "backlog-inline")
@@ -873,20 +950,44 @@ function renderBacklogInlineEdit(record) {
       </div>
       <div class="backlog-inline-grid">${fields}</div>
       <div class="backlog-inline-date-grid">${dates}</div>
-      ${renderInlineBacklogMaterialItems(record)}
+      ${renderInlineBacklogMaterialItems(items)}
     </form>
   `;
 }
 
-function renderInlineBacklogMaterialItems(record) {
-  const linkItems = getRecordValue(record, "Link_Items");
+function renderInlineMaterialRows(items, containerId) {
+  const rows = (Array.isArray(items) && items.length > 0 ? items : []).map((item, index) => `
+    <tr class="bl-item-row" data-item-index="${index}">
+      <td><input type="text" data-item-field="mrNo" value="${escapeHtml(String(item["MR No"] || item.mrNo || ""))}" readonly style="width:100%;font-size:12px;padding:4px 6px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:4px;" /></td>
+      <td><input type="text" data-item-field="materialCode" value="${escapeHtml(String(item["Material Code"] || item.materialCode || ""))}" placeholder="Kode Material" style="width:100%;font-size:12px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;" /></td>
+      <td><input type="text" data-item-field="itemName" value="${escapeHtml(String(item["Item Name"] || item.itemName || ""))}" placeholder="Nama Item" style="width:100%;font-size:12px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;" /></td>
+      <td><input type="text" data-item-field="itemSize" value="${escapeHtml(String(item["Item Size"] || item.itemSize || ""))}" placeholder="Ukuran" style="width:100%;font-size:12px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;" /></td>
+      <td><input type="number" data-item-field="qty" value="${escapeHtml(String(item.Qty || item.qty || ""))}" min="0" step="any" style="width:100%;font-size:12px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;" /></td>
+      <td><input type="text" data-item-field="unit" value="${escapeHtml(String(item.Unit || item.unit || "PCS"))}" placeholder="PCS" style="width:100%;font-size:12px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;" /></td>
+      <td><select data-item-field="statusBarang" style="width:100%;font-size:12px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;">
+        <option value="Waiting" ${(item["Status Barang"] || item.statusBarang || "Waiting") === "Waiting" ? "selected" : ""}>Waiting</option>
+        <option value="On Stock" ${(item["Status Barang"] || item.statusBarang || "Waiting") === "On Stock" ? "selected" : ""}>On Stock</option>
+        <option value="Need Order" ${(item["Status Barang"] || item.statusBarang || "Waiting") === "Need Order" ? "selected" : ""}>Need Order</option>
+        <option value="Ex-Used" ${(item["Status Barang"] || item.statusBarang || "Waiting") === "Ex-Used" ? "selected" : ""}>Ex-Used</option>
+      </select></td>
+      <td><button type="button" class="bl-btn-remove-item" onclick="removeBacklogMaterialItem(${index}, '${containerId}');return false" style="background:#dc2626;color:#fff;border:none;padding:4px 8px;font-size:11px;border-radius:4px;cursor:pointer;">×</button></td>
+    </tr>
+  `).join("");
+  return rows;
+}
+
+function renderInlineBacklogMaterialItems(items) {
+  const rows = renderInlineMaterialRows(items, "blInlineMaterialItemsBody");
   return `<section class="bl-detail-items-section">
     <div class="bl-detail-items-heading"><strong>Material Items</strong><span>Item material terkait backlog ini.</span></div>
     <div class="bl-detail-items-table-wrap">
       <table class="mr-table bl-detail-items-table">
-        <thead><tr><th>No MR</th><th>Material Code</th><th>Item Name</th><th>Item Size</th><th>Qty</th><th>Unit</th><th>Status Barang</th></tr></thead>
-        <tbody id="blInlineMaterialItemsBody"><tr><td colspan="7" class="empty-box">Memuat item material...</td></tr></tbody>
+        <thead><tr><th>No MR</th><th>Material Code</th><th>Item Name</th><th>Item Size</th><th>Qty</th><th>Unit</th><th>Status Barang</th><th>Aksi</th></tr></thead>
+        <tbody id="blInlineMaterialItemsBody">${rows}</tbody>
       </table>
+    </div>
+    <div style="margin-top:8px; display:flex; gap:8px;">
+      <button type="button" class="btn btn-success btn-sm" onclick="addBacklogMaterialItem('blInlineMaterialItemsBody')"><i class="bi bi-plus-lg"></i> Tambah Baris</button>
     </div>
   </section>`;
 }
@@ -1156,7 +1257,7 @@ function openBacklogModal() {
 
   const addBtn = document.getElementById("blAddItemButton");
   if (addBtn) {
-    addBtn.onclick = addBacklogMaterialItem;
+    addBtn.onclick = () => addBacklogMaterialItem();
   }
 
   isInlineEditingBacklog = false;
@@ -1249,8 +1350,8 @@ function renderBacklogMaterialItems(containerId, items) {
   bindBacklogMaterialAutocomplete(containerId);
 }
 
-function addBacklogMaterialItem() {
-  const tbody = document.getElementById("blMaterialItemsBody");
+function addBacklogMaterialItem(containerId = "blMaterialItemsBody") {
+  const tbody = document.getElementById(containerId);
   if (tbody) {
     const rows = Array.from(tbody.querySelectorAll(".bl-item-row"));
     rows.forEach((row, i) => {
@@ -1280,11 +1381,11 @@ function addBacklogMaterialItem() {
     Unit: "PCS",
     "Status Barang": "Waiting"
   });
-  renderBacklogMaterialItems("blMaterialItemsBody", backlogMaterialItems);
+  renderBacklogMaterialItems(containerId, backlogMaterialItems);
 }
 
-function removeBacklogMaterialItem(index) {
-  const tbody = document.getElementById("blMaterialItemsBody");
+function removeBacklogMaterialItem(index, containerId = "blMaterialItemsBody") {
+  const tbody = document.getElementById(containerId);
   if (tbody) {
     const rows = Array.from(tbody.querySelectorAll(".bl-item-row"));
     rows.forEach((row, i) => {
@@ -1306,11 +1407,11 @@ function removeBacklogMaterialItem(index) {
     });
   }
   backlogMaterialItems.splice(index, 1);
-  renderBacklogMaterialItems("blMaterialItemsBody", backlogMaterialItems);
+  renderBacklogMaterialItems(containerId, backlogMaterialItems);
 }
 
-function collectBacklogMaterialItems() {
-  const tbody = document.getElementById("blMaterialItemsBody");
+function collectBacklogMaterialItems(containerId = "blMaterialItemsBody") {
+  const tbody = document.getElementById(containerId);
   if (!tbody) return [];
   const rowElements = Array.from(tbody.querySelectorAll(".bl-item-row"));
   const items = rowElements.map(row => {
@@ -1368,22 +1469,18 @@ async function loadBacklogDetailItems(linkItems, documentNo = "", tbodyId = "blD
   if (!tbody) return;
   linkItems = String(linkItems || "").trim();
   documentNo = String(documentNo || "").trim();
+
+  if (!linkItems) {
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-box">Belum ada item material.</td></tr>`;
+    return;
+  }
+
   try {
-    let response = null;
-    const paramsList = [
-      { action: "getBacklogItems", linkCode: linkItems, linkItems: linkItems, documentNo: documentNo },
-      { action: "getBacklogItems", linkItems: linkItems, documentNo: documentNo },
-      { action: "getBacklogItems", linkCode: linkItems, linkItems: linkItems },
-      { action: "getBacklogItems", linkItems: linkItems }
-    ];
-    for (const params of paramsList) {
-      try {
-        response = await callGasApi(params);
-        if (response) break;
-      } catch (e) {
-        continue;
-      }
-    }
+    const response = await callGasApi({
+      action: "getBacklogItems",
+      linkItems: linkItems,
+      documentNo: documentNo
+    });
     if (!response) {
       tbody.innerHTML = `<tr><td colspan="7" class="empty-box backlog-error">Gagal memuat item material dari server.</td></tr>`;
       return;
@@ -1460,13 +1557,14 @@ async function submitBacklog(event) {
   fields["Type"] = selectedAsset.type;
 
   // Isi Sparepart Need secara otomatis dari tabel Material Items sebelum validasi
-  const materialItemsForSparepart = collectBacklogMaterialItems();
+  const materialContainerId = isInlineEditingBacklog ? "blInlineMaterialItemsBody" : "blMaterialItemsBody";
+  const materialItemsForSparepart = collectBacklogMaterialItems(materialContainerId);
   if (materialItemsForSparepart !== null) {
     fields["Sparepart Need"] = formatSparepartNeed(materialItemsForSparepart);
   }
 
-  // Validasi semua field wajib diisi, kecuali Date Closed dan tabel Material Items
-  const requiredFields = BACKLOG_EDITABLE_FIELDS.filter(field => field !== "Date Closed");
+  // Validasi semua field wajib diisi, kecuali Date Closed dan Sparepart Need (diisi otomatis dari tabel Material Items)
+  const requiredFields = BACKLOG_EDITABLE_FIELDS.filter(field => field !== "Date Closed" && field !== "Sparepart Need");
   for (const field of requiredFields) {
     if (!fields[field]) {
       return showToast(`Field "${field}" wajib diisi sebelum menyimpan.`, "error", "Data Tidak Lengkap");
@@ -1508,7 +1606,7 @@ async function submitBacklog(event) {
     return showToast("Execution Plan wajib diisi saat Status Scheduled.", "error", "Execution Plan Wajib");
   }
 
-  const materialItems = collectBacklogMaterialItems();
+  const materialItems = collectBacklogMaterialItems(materialContainerId);
   if (materialItems === null) return;
 
   // Generate Link_Items saat backlog baru memiliki item, atau saat edit menambahkan item
@@ -1572,7 +1670,7 @@ async function submitBacklog(event) {
             linkItems: linkItems,
             items: materialItems
           });
-          await loadData(false);
+          saveBacklogMaterialItemsCache(linkItems, materialItems);
           const savedDocumentNo = savedRecord ? String(getRecordValue(savedRecord, "Document No") || "") : "";
           loadBacklogDetailItems(linkItems, savedDocumentNo);
         } catch (itemError) {
