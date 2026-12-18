@@ -611,9 +611,10 @@ function renderBacklogList() {
     const rowIndex = getRecordRowIndex(record, index);
     const equipment = getRecordValue(record, "Equipment Name") || "(Tanpa Equipment Name)";
     const equipmentNo = getRecordValue(record, "Equipment No");
-    const event = getRecordValue(record, "Event");
     const priority = getRecordValue(record, "Critical/Priorities");
     const status = getRecordValue(record, "Status");
+    const documentNo = getRecordValue(record, "Document No");
+    const dateFound = getDateText(getRecordValue(record, "Date Found"));
     const active = String(rowIndex) === String(selectedRowIndex) ? " active" : "";
     return `
       <div class="backlog-card${active}" data-row-index="${escapeHtml(String(rowIndex))}" onclick="selectBacklog(this.dataset.rowIndex)">
@@ -621,9 +622,10 @@ function renderBacklogList() {
           <span class="backlog-card-title">${escapeHtml(equipment)}</span>
           <span class="backlog-pill ${statusClass(status)}">${escapeHtml(status || "Open")}</span>
         </div>
-        <div class="backlog-card-sub">${escapeHtml(equipmentNo || "-")} · ${escapeHtml(event || "-")}</div>
+        <div class="backlog-card-sub">${escapeHtml(documentNo || "-")}</div>
+        <div class="backlog-card-sub">${escapeHtml(equipmentNo || "-")}</div>
         <div class="backlog-card-meta">
-          <span>${escapeHtml(getDateText(getRecordValue(record, "Date Found")) || "-")}</span>
+          <span>${escapeHtml(dateFound || "-")}</span>
           <span class="backlog-pill ${priorityClass(priority)}">${escapeHtml(priority || "No Priority")}</span>
         </div>
       </div>
@@ -674,14 +676,13 @@ function renderBacklogTable() {
           : cellIndex === 9 && value
             ? `<span>${escapeHtml(getDateText(value))}</span>`
             : escapeHtml(isNarrative ? formatBacklogNarrative(value) : String(value ?? ""));
-      const wrapClass = cellIndex === 13
-        ? " class=\"backlog-wrap-cell\""
-        : cellIndex === 14
-          ? " class=\"backlog-action-cell\""
-          : cellIndex === 15
-            ? " class=\"backlog-sparepart-cell\""
-            : "";
-      return `<td${wrapClass}>${text}</td>`;
+      let tdClasses = [];
+      if (cellIndex === 13) tdClasses.push("backlog-wrap-cell");
+      if (cellIndex === 14) tdClasses.push("backlog-action-cell");
+      if (cellIndex === 15) tdClasses.push("backlog-sparepart-cell");
+      if ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17].includes(cellIndex)) tdClasses.push("text-center");
+      const classAttr = tdClasses.length ? ` class="${tdClasses.join(" ")}"` : "";
+      return `<td${classAttr}>${text}</td>`;
     }).join("");
     const status = getRecordValue(record, "Status");
     const rowClasses = [
