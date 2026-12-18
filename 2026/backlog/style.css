@@ -225,7 +225,6 @@ html, body {
 .view-section.active { display: flex; flex-direction: column; }
 .table-scroll, .detail-scroll { flex: 1; overflow: auto; }
 .backlog-show-all { align-self: center; margin: 8px; }
-
 table.mr-table {
   width: 100%; border-collapse: collapse; font-size: 11px;
 }
@@ -255,6 +254,7 @@ table.mr-table tbody td.wrap-cell {
 .doc-summary-box {
   background: #f8fafc; border: 1px solid var(--border-color); border-radius: var(--radius-md);
   padding: 10px 12px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+  position: sticky; top: 0; z-index: 6;
 }
 .doc-meta-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
