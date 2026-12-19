@@ -235,6 +235,19 @@ table#entryTable tbody td.mr-entry-wrap-cell {
 table#entryTable tbody td.desc-cell {
   vertical-align: middle;
 }
+table.mr-table.print-table tbody td.detail-name-cell {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+table.mr-table.print-table tbody td.detail-remarks-cell {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  max-width: 120px;
+  line-height: 1.35;
+}
 
 .text-center { text-align: center; }
 .fw-bold { font-weight: 700; }

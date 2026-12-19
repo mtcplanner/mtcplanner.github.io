@@ -2037,7 +2037,7 @@ async function submitCreateMrFromBacklog(event) {
       qtyReceived: parseFloat(tr.querySelector("[name=qtyReceived]").value) || 0,
       remainingQty: Math.max(qty - (parseFloat(tr.querySelector("[name=qtyReceived]").value) || 0), 0),
       status: tr.querySelector("[name=status]").value,
-      remarks: tr.querySelector("[name=remarks]").value.trim()
+      remarks: documentNo,
     });
   });
 

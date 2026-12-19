@@ -1048,7 +1048,7 @@ function renderEntryTableMerged() {
           ${noCellHtml}
           ${headerCellsHtml}
           <td class="text-center code-mono">${escapeHtml(String(r.materialNo || ""))}</td>
-          ${formatWrapCell(r.itemName || "", 120, "", "fw-bold mr-entry-wrap-cell desc-cell")}
+          <td class="fw-bold desc-cell">${escapeHtml(String(r.itemName || "").slice(0, 38))}</td>
           <td class="text-center">${escapeHtml(r.itemSize || "")}</td>
           <td class="text-center fw-bold">${r.qty ?? 0}</td>
           <td class="text-center">${escapeHtml(r.unit || "")}</td>
@@ -1158,12 +1158,12 @@ function renderMrDetail() {
         <div class="meta-item"><span>Approved At</span><strong>${escapeHtml(appInfo.entries.map(e => e.at).join(" | ")) || "-"}</strong></div>
       </div>
 
-      <table class="mr-table print-table">
+      <table class="mr-table print-table" style="table-layout: fixed;">
         <thead>
           <tr>
             <th style="width:40px;">No</th>
             <th>Material No</th>
-            <th>Item Name</th>
+            <th style="width:320px;">Item Name</th>
             <th>Item Size</th>
             <th>Qty</th>
             <th>Unit</th>
@@ -1172,7 +1172,7 @@ function renderMrDetail() {
             <th>Qty Received</th>
             <th>Remaining QTY</th>
             <th>Status</th>
-            <th>Remarks</th>
+            <th style="width:120px;">Remarks</th>
           </tr>
         </thead>
         <tbody>
@@ -1180,7 +1180,7 @@ function renderMrDetail() {
             <tr>
               <td class="text-center">${idx + 1}</td>
               <td class="text-center code-mono">${escapeHtml(String(ln.materialNo || ""))}</td>
-              <td class="fw-bold">${escapeHtml(ln.itemName || "")}</td>
+              <td class="fw-bold detail-name-cell">${escapeHtml(String(ln.itemName || "").slice(0, 38).replace(/\s+$/, ""))}</td>
               <td class="text-center">${escapeHtml(ln.itemSize || "")}</td>
               <td class="text-center fw-bold">${ln.qty ?? 0}</td>
               <td class="text-center">${escapeHtml(ln.unit || "")}</td>
@@ -1189,7 +1189,7 @@ function renderMrDetail() {
               <td class="text-center">${ln.qtyReceived ?? 0}</td>
               <td class="text-center fw-bold">${ln.remainingQty ?? 0}</td>
               <td class="text-center"><span class="pill-badge ${getStatusPillClass(ln.status)}">${escapeHtml(ln.status || "-")}</span></td>
-              <td>${escapeHtml(ln.remarks || "")}</td>
+              <td class="detail-remarks-cell">${escapeHtml(ln.remarks || "")}</td>
             </tr>
           `).join("")}
         </tbody>
