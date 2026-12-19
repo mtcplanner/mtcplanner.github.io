@@ -1,5 +1,5 @@
 const FIXED_ASSET_API_KEY = "MTC_FIXED_ASSET_GAS_URL";
-const DEFAULT_FIXED_ASSET_API_URL = "https://script.google.com/macros/s/AKfycbzRXY-gcye2yagaqHSRsuulzerhn-YCH00myHEp4og6VyItMsE9-ozJFc5gKHccT2K5SA/exec";
+const DEFAULT_FIXED_ASSET_API_URL = "https://script.google.com/macros/s/AKfycbzk8ZKRzFuEPT8Z3q6jev1kEoS2BLVFoOSdKHdEVqzH35V9kYv-lVeke8ZjP15hB9C8aQ/exec";
 const FIXED_ASSET_CACHE_KEY = "MTC_FIXED_ASSET_DATA_SNAPSHOT_V1";
 const INITIAL_ASSET_RENDER_LIMIT = 250;
 const FIXED_ASSET_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
@@ -696,27 +696,61 @@ function renderFixedAssetDetailCategories(fields, editing) {
 
 function renderFixedAssetDocuments(documents) {
   const items = Array.isArray(documents) ? documents : [];
+  if (!items.length) {
+    return `<section class="fixedasset-category fixedasset-category--documents">
+      <header class="fixedasset-category-heading">
+        <div class="fixedasset-category-title"><i class="bi bi-file-earmark-text"></i><h3>Dokumen</h3></div>
+        <span>0 dokumen</span>
+      </header>
+      <div class="fixedasset-document-empty">Belum ada dokumen untuk aset ini.</div>
+    </section>`;
+  }
+
+  const byType = new Map();
+  items.forEach(doc => {
+    const type = String(doc.documentType || "Lainnya").trim();
+    if (!byType.has(type)) byType.set(type, []);
+    byType.get(type).push(doc);
+  });
+  byType.forEach(list => {
+    list.sort((a, b) => {
+      const ka = Number(a.timestampKey) || parseTimestampMs(a.timestamp);
+      const kb = Number(b.timestampKey) || parseTimestampMs(b.timestamp);
+      return kb - ka;
+    });
+  });
+
+  const types = Array.from(byType.keys());
+  const maxRows = Math.max(...types.map(t => byType.get(t).length));
+
+  let headerHtml = types.map(t => `<th>${escapeHtml(t)}</th>`).join("");
+  let rowsHtml = "";
+  for (let i = 0; i < maxRows; i++) {
+    let cells = "";
+    types.forEach(t => {
+      const doc = byType.get(t)[i];
+      if (doc) {
+        cells += `<td><a class="fixedasset-doc-link" href="${escapeHtml(doc.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(doc.fileName || "-")}<br><small>${escapeHtml(formatDisplayDate(doc.timestamp || ""))}</small></a></td>`;
+      } else {
+        cells += `<td></td>`;
+      }
+    });
+    rowsHtml += `<tr>${cells}</tr>`;
+  }
+
   return `
     <section class="fixedasset-category fixedasset-category--documents">
       <header class="fixedasset-category-heading">
-        <div class="fixedasset-category-title">
-          <i class="bi bi-file-earmark-text"></i>
-          <h3>Dokumen</h3>
-        </div>
+        <div class="fixedasset-category-title"><i class="bi bi-file-earmark-text"></i><h3>Dokumen</h3></div>
         <span>${items.length} dokumen</span>
       </header>
-      ${items.length ? `
-        <div class="fixedasset-document-list">
-          ${items.map(document => `
-            <a class="fixedasset-document-item" href="${escapeHtml(document.url)}" target="_blank" rel="noopener noreferrer">
-              <span><strong>${escapeHtml(document.documentType || "Dokumen")}</strong> · ${escapeHtml(document.fileName || "-")}</span>
-              <small>${escapeHtml(formatDisplayDate(document.timestamp || ""))}</small>
-            </a>
-          `).join("")}
-        </div>
-      ` : '<div class="fixedasset-document-empty">Belum ada dokumen untuk aset ini.</div>'}
-    </section>
-  `;
+      <div class="fixedasset-document-table-wrap">
+        <table class="fixedasset-document-table">
+          <thead><tr>${headerHtml}</tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </section>`;
 }
 
 function renderFixedAssetDetailField(field, editing) {
@@ -903,10 +937,10 @@ async function openUploadDocumentModal() {
       types.map(type => `<option value="${escapeHtml(type)}">${escapeHtml(type)}</option>`).join("");
     typeSelect.disabled = !types.length;
     if (!types.length) {
-      status.textContent = 'Jenis dokumen belum diatur pada sheet "Link" (kolom A dan D).';
+      status.textContent = 'Jenis dokumen belum diatur pada sheet "Data" kolom "Jenis Dokumen".';
       status.classList.add("is-error");
     } else if (!fixedAssetConfiguredDocumentTypes.size) {
-      status.textContent = 'URL folder Drive belum diisi di kolom C pada baris "Upload" di sheet "Link".';
+      status.textContent = 'URL folder Drive belum diisi di kolom C pada sheet "Link".';
       status.classList.add("is-error");
     } else {
       status.textContent = "Pilih jenis dokumen. Ukuran maksimum file 10 MB.";
@@ -1130,6 +1164,22 @@ function isValidIsoDate(value) {
   const [year, month, day] = value.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function parseTimestampMs(value) {
+  const text = String(value == null ? "" : value).trim();
+  if (!text) return 0;
+  const m = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!m) return 0;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = Number(m[6] || 0);
+  const date = new Date(year, month - 1, day, hour, minute, second);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return 0;
+  return date.getTime();
 }
 
 function exportFixedAssets() {

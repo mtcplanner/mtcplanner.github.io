@@ -270,6 +270,7 @@
         documents: Array.isArray(record.documents) ? record.documents.map(function (document) {
           return {
             timestamp: String(document.timestamp || "").trim(),
+            timestampKey: Number(document.timestampKey) || 0,
             documentType: String(document.documentType || "").trim(),
             fileName: String(document.fileName || "").trim(),
             url: String(document.url || "").trim()
