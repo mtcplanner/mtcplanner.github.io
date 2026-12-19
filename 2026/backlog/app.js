@@ -4,8 +4,10 @@ const STORAGE_KEY_SNAPSHOT = "MTC_BACKLOG_DATA_SNAPSHOT_V1";
 const INITIAL_RENDER_ROW_LIMIT = 250;
 
 // Material Request API (shared with Work Order module)
-const MATERIAL_REQUEST_GAS_URL = "https://script.google.com/macros/s/AKfycbzXTiknzZQk5KULVx7SQui7ur2QYgIy81pTvmTGtXH_I-pTKb2Vf6TzdrNaYeUElExF/exec";
+const MATERIAL_REQUEST_GAS_URL = "https://script.google.com/macros/s/AKfycbwttLz6xm9qegbnGOKeB2XDGSZ0bFBYL1nbucy0Q2KtUG_8ldr3Ot7B46VMC3hCBLzN/exec";
 const MATERIAL_REQUEST_API_KEY = "MTC_MATERIAL_REQUEST_GAS_URL";
+const MR_DROPDOWN_CACHE_KEY = "MTC_MR_DROPDOWN_CACHE_V1";
+let mrDropdownLists = {};
 
 function getMaterialRequestApiUrl() {
   return (localStorage.getItem(MATERIAL_REQUEST_API_KEY) || MATERIAL_REQUEST_GAS_URL).trim();
@@ -757,6 +759,7 @@ async function renderBacklogDetail() {
   if (isInlineEditingBacklog) {
     const linkItems = getRecordValue(record, "Link_Items");
     const documentNo = getRecordValue(record, "Document No");
+    const editableMrNo = !!String(getRecordValue(record, "Link_Code") || "").trim();
 
     // Cache-first: coba ambil dari localStorage cache berdasarkan Link_Items
     let cachedItems = null;
@@ -785,7 +788,7 @@ async function renderBacklogDetail() {
             saveBacklogMaterialItemsCache(linkItems, items);
             const tbody = document.getElementById("blInlineMaterialItemsBody");
             if (tbody) {
-              tbody.innerHTML = renderInlineMaterialRows(backlogMaterialItems, "blInlineMaterialItemsBody");
+              tbody.innerHTML = renderInlineMaterialRows(backlogMaterialItems, "blInlineMaterialItemsBody", editableMrNo);
               bindBacklogMaterialAutocomplete("blInlineMaterialItemsBody");
             }
           }
@@ -929,6 +932,8 @@ function formatBacklogNarrative(value) {
 
 function renderBacklogInlineEdit(record, items = []) {
   const bottomDateFields = ["Execution Plan", "Date Closed"];
+  const linkCode = String(getRecordValue(record, "Link_Code") || "").trim();
+  const editableMrNo = !!linkCode;
   const fields = BACKLOG_EDITABLE_FIELDS.filter(field => field !== "Sparepart Need" && !bottomDateFields.includes(field)).map(field =>
     renderBacklogFormField(field, getRecordValue(record, field), "backlog-inline")
   ).join("");
@@ -950,15 +955,15 @@ function renderBacklogInlineEdit(record, items = []) {
       </div>
       <div class="backlog-inline-grid">${fields}</div>
       <div class="backlog-inline-date-grid">${dates}</div>
-      ${renderInlineBacklogMaterialItems(items)}
+      ${renderInlineBacklogMaterialItems(items, editableMrNo)}
     </form>
   `;
 }
 
-function renderInlineMaterialRows(items, containerId) {
+function renderInlineMaterialRows(items, containerId, editableMrNo = false) {
   const rows = (Array.isArray(items) && items.length > 0 ? items : []).map((item, index) => `
     <tr class="bl-item-row" data-item-index="${index}">
-      <td><input type="text" data-item-field="mrNo" value="${escapeHtml(String(item["MR No"] || item.mrNo || ""))}" readonly style="width:100%;font-size:12px;padding:4px 6px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:4px;" /></td>
+      <td><input type="text" data-item-field="mrNo" value="${escapeHtml(String(item["MR No"] || item.mrNo || ""))}" ${editableMrNo ? "" : "readonly"} style="width:100%;font-size:12px;padding:4px 6px;${editableMrNo ? "border:1px solid #cbd5e1;border-radius:4px;background:#fff;" : "background:#f8fafc;border:1px solid #cbd5e1;border-radius:4px;"}" /></td>
       <td><input type="text" data-item-field="materialCode" value="${escapeHtml(String(item["Material Code"] || item.materialCode || ""))}" placeholder="Kode Material" style="width:100%;font-size:12px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;" /></td>
       <td><input type="text" data-item-field="itemName" value="${escapeHtml(String(item["Item Name"] || item.itemName || ""))}" placeholder="Nama Item" style="width:100%;font-size:12px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;" /></td>
       <td><input type="text" data-item-field="itemSize" value="${escapeHtml(String(item["Item Size"] || item.itemSize || ""))}" placeholder="Ukuran" style="width:100%;font-size:12px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px;" /></td>
@@ -976,8 +981,8 @@ function renderInlineMaterialRows(items, containerId) {
   return rows;
 }
 
-function renderInlineBacklogMaterialItems(items) {
-  const rows = renderInlineMaterialRows(items, "blInlineMaterialItemsBody");
+function renderInlineBacklogMaterialItems(items, editableMrNo = false) {
+  const rows = renderInlineMaterialRows(items, "blInlineMaterialItemsBody", editableMrNo);
   return `<section class="bl-detail-items-section">
     <div class="bl-detail-items-heading"><strong>Material Items</strong><span>Item material terkait backlog ini.</span></div>
     <div class="bl-detail-items-table-wrap">
@@ -1410,6 +1415,13 @@ function removeBacklogMaterialItem(index, containerId = "blMaterialItemsBody") {
   renderBacklogMaterialItems(containerId, backlogMaterialItems);
 }
 
+function padMaterialCode(code) {
+  const text = String(code || "").trim();
+  if (!text) return "";
+  if (/^\d+$/.test(text)) return text.padStart(5, "0");
+  return text;
+}
+
 function collectBacklogMaterialItems(containerId = "blMaterialItemsBody") {
   const tbody = document.getElementById(containerId);
   if (!tbody) return [];
@@ -1421,7 +1433,7 @@ function collectBacklogMaterialItems(containerId = "blMaterialItemsBody") {
     };
     return {
       "MR No": getVal("mrNo"),
-      "Material Code": getVal("materialCode"),
+      "Material Code": padMaterialCode(getVal("materialCode")),
       "Item Name": getVal("itemName"),
       "Item Size": getVal("itemSize"),
       Qty: getVal("qty"),
@@ -1429,20 +1441,6 @@ function collectBacklogMaterialItems(containerId = "blMaterialItemsBody") {
       "Status Barang": getVal("statusBarang")
     };
   }).filter(item => item["Material Code"] || item["Item Name"] || item.Qty || item["MR No"]);
-
-  for (const item of items) {
-    const code = String(item["Material Code"] || "").trim();
-    if (!code) continue;
-    const found = backlogMaterialCatalog.find(m => String(m.code || "").toLowerCase() === code.toLowerCase());
-    if (!found) {
-      showToast(
-        `Kode material "${code}" tidak ditemukan dalam katalog Material Code. Pilih material melalui pencarian atau kosongkan baris.`,
-        "error",
-        "Kode Material Tidak Valid"
-      );
-      return null;
-    }
-  }
 
   return items;
 }
@@ -1558,6 +1556,7 @@ async function submitBacklog(event) {
 
   // Isi Sparepart Need secara otomatis dari tabel Material Items sebelum validasi
   const materialContainerId = isInlineEditingBacklog ? "blInlineMaterialItemsBody" : "blMaterialItemsBody";
+
   const materialItemsForSparepart = collectBacklogMaterialItems(materialContainerId);
   if (materialItemsForSparepart !== null) {
     fields["Sparepart Need"] = formatSparepartNeed(materialItemsForSparepart);
@@ -1646,17 +1645,17 @@ async function submitBacklog(event) {
     Swal.close();
     isInlineEditingBacklog = false;
 
-    // Muat ulang data agar record baru yang tersimpan server tersedia (GAS tidak selalu mengembalikan array records)
-    await loadData(false);
+    // response.records sudah segar dari server dan mencakup record yang baru tersimpan (termasuk Link_Items)
     let savedRecord = null;
     if (rowIndex) {
-      savedRecord = allRecords.find(rec => String(getRecordRowIndex(rec, 0)) === String(rowIndex));
+      savedRecord = response.records.find(rec => String(getRecordRowIndex(rec, 0)) === String(rowIndex));
     } else {
-      savedRecord = allRecords.find(rec => String(getRecordValue(rec, "Document No") || "") === String(fields["Document No"]));
+      savedRecord = response.records.find(rec => String(getRecordValue(rec, "Document No") || "") === String(fields["Document No"]));
     }
-    selectedRowIndex = savedRecord
-      ? String(getRecordRowIndex(savedRecord, allRecords.indexOf(savedRecord)))
-      : String(getRecordRowIndex(allRecords[allRecords.length - 1] || {}, allRecords.length - 1));
+
+    // Muat ulang data untuk tampilan tabel (background, tidak men-block pengiriman item material)
+    await loadData(false);
+    selectedRowIndex = savedRecord ? String(getRecordRowIndex(savedRecord, 0)) : String(getRecordRowIndex(allRecords[allRecords.length - 1] || {}, allRecords.length - 1));
     applyFilters();
     switchView("detail");
     showToast(rowIndex ? "Backlog berhasil diperbarui." : "Backlog berhasil ditambahkan.", "success");
@@ -1790,54 +1789,98 @@ function escapeJs(value) {
   return String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/[\r\n]/g, " ");
 }
 
-function openCreateMrFromBacklog(rowIndex) {
+async function openCreateMrFromBacklog(rowIndex) {
   const record = allRecords.find((item, index) => String(getRecordRowIndex(item, index)) === String(rowIndex));
   if (!record) return showToast("Backlog tidak ditemukan.", "error");
 
-  const sparepartNeed = getRecordValue(record, "Sparepart Need") || "";
+  const modal = document.getElementById("createMrFromBacklogModal");
+  if (modal.classList.contains("active")) return;
+
   const documentNo = getRecordValue(record, "Document No") || "";
   const equipmentNo = getRecordValue(record, "Equipment No") || "";
   const equipmentName = getRecordValue(record, "Equipment Name") || "";
   const anomaly = getRecordValue(record, "Anomaly/WO Description") || "";
+  const priorityValue = getRecordValue(record, "Critical/Priorities") || "";
+  const eventValue = getRecordValue(record, "Event") || "";
 
   document.getElementById("createMrFromBacklogRowIndex").value = rowIndex;
   document.getElementById("blMrNo").value = "";
   document.getElementById("blMrDate").value = new Date().toISOString().slice(0, 10);
   document.getElementById("blMrPic").value = "";
-  
-  populateMrDropdowns();
 
-  const items = parseSparepartNeed(sparepartNeed);
-  renderBlMrItems(items, equipmentNo, equipmentName, anomaly, documentNo);
+  // Buka modal segera agar tidak terasa lag saat klik
+  modal.classList.add("active");
 
-  document.getElementById("createMrFromBacklogModal").classList.add("active");
+  await populateMrDropdowns();
+
+  // Isi otomatis Priority dan Event dari data backlog setelah dropdown terpopulasi
+  const prioritySelect = document.getElementById("blMrPriority");
+  const eventSelect = document.getElementById("blMrEvent");
+  if (priorityValue && Array.from(prioritySelect.options).some(o => o.value === priorityValue)) prioritySelect.value = priorityValue;
+  if (eventValue && Array.from(eventSelect.options).some(o => o.value === eventValue)) eventSelect.value = eventValue;
+
+  // Ambil nomor MR dan item di latar belakang (non-blocking)
+  const mrNoEl = document.getElementById("blMrNo");
+  callExternalApi(getMaterialRequestApiUrl(), { action: "getNextMrNo" }, "Material Request")
+    .then(res => { if (res && res.noMr && !mrNoEl.value) mrNoEl.value = res.noMr; })
+    .catch(_ => {});
+
+  const linkItems = getRecordValue(record, "Link_Items") || "";
+  if (linkItems) {
+    callGasApi({ action: "getBacklogItems", linkItems: linkItems, documentNo: documentNo })
+      .then(response => {
+        const items = Array.isArray(response.items) ? response.items : [];
+        renderBlMrItems(items, equipmentNo, equipmentName, anomaly, documentNo);
+      })
+      .catch(_ => { renderBlMrItems([], equipmentNo, equipmentName, anomaly, documentNo); });
+  } else {
+    renderBlMrItems([], equipmentNo, equipmentName, anomaly, documentNo);
+  }
 }
 
 function closeCreateMrFromBacklogModal() {
   document.getElementById("createMrFromBacklogModal").classList.remove("active");
 }
 
-function populateMrDropdowns() {
-  const costCenterSelect = document.getElementById("blMrCostCenter");
-  const prioritySelect = document.getElementById("blMrPriority");
-  const eventSelect = document.getElementById("blMrEvent");
+async function populateMrDropdowns() {
+  const merge = (server, cached) => Array.from(new Set(
+    [...(server || []), ...(cached || [])]
+      .map(value => String(value || "").trim())
+      .filter(Boolean)
+  ));
 
-  const defaultCostCenters = ["ENGINEERING", "PRODUCTION", "MAINTENANCE", "UTILITY", "QA/QC", "HSE"];
-  const defaultPriorities = ["P1-Low", "P2-Medium", "P3-Urgent"];
-  const defaultEvents = ["Repair", "Service", "Overhaul", "Predictive", "Backlog", "Idle Asset"];
+  const apply = () => {
+    const cc = merge(mrDropdownLists.costCenter, null);
+    const pr = merge(mrDropdownLists.priorities, null);
+    const ev = merge(mrDropdownLists.event, null);
+    fillSelectOptions("blMrCostCenter", cc, "Pilih Cost Center");
+    fillSelectOptions("blMrPriority", pr, "Pilih Priority");
+    fillSelectOptions("blMrEvent", ev, "Pilih Event");
+  };
 
-  fillSelectOptions("blMrCostCenter", defaultCostCenters, "Pilih Cost Center");
-  fillSelectOptions("blMrPriority", defaultPriorities, "Pilih Priority");
-  fillSelectOptions("blMrEvent", defaultEvents, "Pilih Event");
-
+  // Sinkronisasi dari snapshot Material Request jika ada (data awal tanpa menunggu API)
   try {
-    const mrSnapshot = JSON.parse(localStorage.getItem("MTC_MATERIAL_REQUEST_DATA_SNAPSHOT_V1") || "null");
-    if (mrSnapshot && mrSnapshot.dropdowns) {
-      if (mrSnapshot.dropdowns.costCenter) fillSelectOptions("blMrCostCenter", mrSnapshot.dropdowns.costCenter, "Pilih Cost Center");
-      if (mrSnapshot.dropdowns.priorities) fillSelectOptions("blMrPriority", mrSnapshot.dropdowns.priorities, "Pilih Priority");
-      if (mrSnapshot.dropdowns.event) fillSelectOptions("blMrEvent", mrSnapshot.dropdowns.event, "Pilih Event");
+    const snapshot = JSON.parse(localStorage.getItem("MTC_MATERIAL_REQUEST_DATA_SNAPSHOT_V1") || "null");
+    const dropdowns = snapshot && snapshot.dropdowns;
+    if (dropdowns) {
+      mrDropdownLists = Object.assign({}, mrDropdownLists, dropdowns);
+      apply();
     }
   } catch (_) {}
+
+  // Ambil data terbaru langsung dari module Material Request (sheet Data kolom Cost Center dll)
+  try {
+    const response = await callExternalApi(getMaterialRequestApiUrl(), { action: "getData" }, "Material Request");
+    if (response && response.dropdowns && typeof response.dropdowns === "object") {
+      mrDropdownLists = Object.assign({}, mrDropdownLists, response.dropdowns);
+      try {
+        localStorage.setItem(MR_DROPDOWN_CACHE_KEY, JSON.stringify(mrDropdownLists));
+      } catch (_) {}
+      apply();
+    }
+  } catch (_) {
+    // Gagal ambil dari API, tampilkan apa yang sudah ada dari cache/snapshot (kosong jika belum ada sama sekali)
+  }
 }
 
 function fillSelectOptions(selectId, options, placeholder) {
@@ -1887,25 +1930,25 @@ function renderBlMrItems(items, equipmentNo, equipmentName, anomaly, documentNo)
   const statuses = ["Open", "Pending", "Done", "Close"];
 
   tbody.innerHTML = items.map((item, idx) => {
-    const condition = item.qty > 0 ? "Need Order" : "On Stock";
-    const status = condition === "On Stock" ? "Close" : "Open";
-    const qtyReceived = condition === "On Stock" ? item.qty : 0;
-    const remainingQty = condition === "On Stock" ? 0 : item.qty;
+    const condition = String(item["Condition"] || item.condition || item.materialCondition || (parseFloat(item["Qty"] || 0) > 0 ? "Need Order" : "On Stock")).trim();
+    const status = String(item["Status Barang"] || item.Status || item.status || (condition === "On Stock" ? "Close" : "Open")).trim();
+    const qtyReceived = parseFloat(item.QtyReceived || item.qtyReceived || (condition === "On Stock" ? parseFloat(item["Qty"] || 0) : 0)) || 0;
+    const remainingQty = Math.max(parseFloat(item["Qty"] || 0) - qtyReceived, 0);
 
     return `
       <tr data-idx="${idx}">
         <td class="text-center">${idx + 1}</td>
-        <td><input type="text" class="inline-input" name="materialNo" value="${escapeHtml(item.materialCode)}" required /></td>
-        <td><input type="text" class="inline-input" name="itemName" value="${escapeHtml(item.itemName)}" required /></td>
-        <td><input type="text" class="inline-input" name="itemSize" value="${escapeHtml(item.itemSize || "")}" /></td>
-        <td><input type="number" class="inline-input text-center" name="qty" value="${item.qty}" min="0.01" step="any" required /></td>
-        <td><input type="text" class="inline-input" name="unit" value="${escapeHtml(item.unit)}" /></td>
+        <td><input type="text" class="inline-input" name="materialNo" value="${escapeHtml(String(item["Material Code"] || item.materialCode || item.materialNo || ""))}" required /></td>
+        <td><input type="text" class="inline-input" name="itemName" value="${escapeHtml(String(item["Item Name"] || item.itemName || ""))}" required /></td>
+        <td><input type="text" class="inline-input" name="itemSize" value="${escapeHtml(String(item["Item Size"] || item.itemSize || ""))}" /></td>
+        <td><input type="number" class="inline-input text-center" name="qty" value="${parseFloat(item["Qty"] || item.qty || 0)}" min="0.01" step="any" required /></td>
+        <td><input type="text" class="inline-input" name="unit" value="${escapeHtml(String(item["Unit"] || item.unit || "PCS"))}" /></td>
         <td>
           <select class="inline-select" name="materialCondition">
             ${conditions.map(c => `<option value="${c}" ${c === condition ? "selected" : ""}>${c}</option>`).join("")}
           </select>
         </td>
-        <td><input type="text" class="inline-input" name="noPr" value="" /></td>
+        <td><input type="text" class="inline-input" name="noPr" value="${escapeHtml(String(item["No PR"] || item.noPr || item.NoPR || ""))}" /></td>
         <td><input type="number" class="inline-input text-center" name="qtyReceived" value="${qtyReceived}" min="0" step="any" /></td>
         <td class="text-center fw-bold">${remainingQty}</td>
         <td>
@@ -1913,7 +1956,7 @@ function renderBlMrItems(items, equipmentNo, equipmentName, anomaly, documentNo)
             ${statuses.map(s => `<option value="${s}" ${s === status ? "selected" : ""}>${s}</option>`).join("")}
           </select>
         </td>
-        <td><input type="text" class="inline-input" name="remarks" value="${escapeHtml(`Backlog: ${documentNo} | ${equipmentNo} - ${equipmentName} | ${anomaly}`.substring(0, 200))}" /></td>
+        <td><input type="text" class="inline-input" name="remarks" value="${escapeHtml(String(item.Remarks || item.remarks || item["Remarks"] || `Backlog: ${documentNo} | ${equipmentNo} - ${equipmentName} | ${anomaly}`.substring(0, 200)))}" /></td>
       </tr>
     `;
   }).join("");
@@ -1962,6 +2005,10 @@ async function submitCreateMrFromBacklog(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const rowIndex = form.elements.namedItem("rowIndex").value;
+  const record = allRecords.find((item, index) => String(getRecordRowIndex(item, index)) === String(rowIndex));
+  const documentNo = record ? getRecordValue(record, "Document No") : "";
+  const equipmentNo = record ? getRecordValue(record, "Equipment No") || "" : "";
+  const equipmentName = record ? getRecordValue(record, "Equipment Name") || "" : "";
   const noMr = form.elements.namedItem("noMr").value.trim();
   const date = form.elements.namedItem("date").value;
   const picRequest = form.elements.namedItem("picRequest").value.trim();
@@ -2002,9 +2049,9 @@ async function submitCreateMrFromBacklog(event) {
       action: "createMR",
       mr: {
         date,
-        description: `Dari Backlog ${documentNo}`,
-        equipmentNo: "",
-        equipmentName: "",
+        description: anomaly,
+        equipmentNo,
+        equipmentName,
         picRequest,
         costCenter,
         noMr,

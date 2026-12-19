@@ -221,6 +221,78 @@
   <div id="backlogAssetSuggestPopup" class="backlog-asset-suggest" role="listbox" aria-label="Pilih Fixed Asset"></div>
   <div id="backlogMaterialSuggestPopup" class="backlog-material-suggest" role="listbox" aria-label="Pilih Material Code"></div>
 
+  <!-- MODAL CREATE MATERIAL REQUEST DARI BACKLOG -->
+  <div class="modal-backdrop" id="createMrFromBacklogModal" aria-hidden="true">
+    <div class="modal-card modal-xl" role="dialog" aria-modal="true" aria-labelledby="createMrFromBacklogModalTitle">
+      <header class="modal-header">
+        <h3 id="createMrFromBacklogModalTitle"><i class="bi bi-cart-plus"></i> Buat Material Request dari Backlog</h3>
+        <button type="button" class="modal-close" onclick="closeCreateMrFromBacklogModal()" aria-label="Tutup">&times;</button>
+      </header>
+      <form id="createMrFromBacklogForm" onsubmit="submitCreateMrFromBacklog(event)">
+        <input type="hidden" name="rowIndex" id="createMrFromBacklogRowIndex" />
+        <div class="modal-body">
+          <div class="form-grid-3">
+            <div class="form-field">
+              <label>No Material Request *</label>
+              <input type="text" name="noMr" id="blMrNo" placeholder="Contoh: MR/2026/001" required />
+            </div>
+            <div class="form-field">
+              <label>Date *</label>
+              <input type="date" name="date" id="blMrDate" required />
+            </div>
+            <div class="form-field">
+              <label>PIC Request *</label>
+              <input type="text" name="picRequest" id="blMrPic" placeholder="Nama pemohon..." required />
+            </div>
+          </div>
+          <div class="form-grid-3">
+            <div class="form-field">
+              <label>Cost Center *</label>
+              <select name="costCenter" id="blMrCostCenter" required></select>
+            </div>
+            <div class="form-field">
+              <label>Priorities *</label>
+              <select name="priorities" id="blMrPriority" required></select>
+            </div>
+            <div class="form-field">
+              <label>Event *</label>
+              <select name="event" id="blMrEvent" required></select>
+            </div>
+          </div>
+
+          <div class="line-items-box" style="margin-top:12px;">
+            <div class="line-items-head"><strong>Line Items</strong> (dari Sparepart Need Backlog)</div>
+            <div class="line-items-scroll">
+              <table class="mr-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px;">No</th>
+                    <th style="width:125px;">Material No *</th>
+                    <th style="min-width:200px;">Item Name *</th>
+                    <th style="width:135px;">Item Size</th>
+                    <th style="width:70px;">Qty *</th>
+                    <th style="width:68px;">Unit</th>
+                    <th style="width:125px;">Condition *</th>
+                    <th style="width:115px;">No PR</th>
+                    <th style="width:85px;">Qty Received</th>
+                    <th style="width:85px;">Remaining Qty</th>
+                    <th style="width:80px;">Status</th>
+                    <th style="min-width:130px;">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody id="blMrItemsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" onclick="closeCreateMrFromBacklogModal()">Batal</button>
+          <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle"></i> Simpan Material Request</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="../../shared/materialcode-cache.js"></script>
   <script src="app.js"></script>
 </body>

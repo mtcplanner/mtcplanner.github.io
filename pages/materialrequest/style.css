@@ -232,6 +232,9 @@ table#entryTable tbody td.mr-entry-wrap-cell {
   line-height: 1.35;
   vertical-align: top;
 }
+table#entryTable tbody td.desc-cell {
+  vertical-align: middle;
+}
 
 .text-center { text-align: center; }
 .fw-bold { font-weight: 700; }
